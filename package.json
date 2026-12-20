@@ -1,0 +1,9 @@
+{
+  "name": "ac-hbo-flclash",
+  "private": true,
+  "version": "1.0.0-rc.1",
+  "description": "Official English and Simplified Chinese WebVTT pairing for FlClash on macOS",
+  "scripts": {
+    "test": "node tools/check.cjs"
+  }
+}
