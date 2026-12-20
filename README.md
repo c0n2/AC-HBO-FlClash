@@ -2,6 +2,18 @@
 
 HBO Max 官方英文与简体中文双字幕。支持 Mac 上 FlClash 搭配 Safari 的 DASH / WebVTT 播放。英文在上，简中在下。当前版本为 **1.0.0-rc.1 候选版**。
 
+## 通过 URL 安装
+
+在 FlClash「模块」中点加号，选择「通过 URL 导入」，粘贴下面的完整地址。
+
+    https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/v1.0.0-rc.1/releases/1.0.0-rc.1/AC-HBO-FlClash.plugin
+
+导入后确认名称末尾有 **(Remote)**，模块详情有 1 项主机名、2 项有效脚本。脚本资源指向已固定的 [RC1 源码](https://github.com/c0n2/AC-HBO-FlClash/blob/0e6e797daece3b6262d5e021f5d8c5366e175872/AC-HBO-FlClash.js)。若尚未下载，先在详情页重新下载并确认两条规则有效。远程版不需要手动添加 JS。
+
+退出播放，关闭原 HBO 字幕模块，再单独启用此版。从详情页重新进入播放，选择 English CC 或 Chinese (Simplified)。已有同版本本地模块的用户可以继续使用原安装。请勿同时启用两个版本。
+
+本链接仅对应 RC1，后续版本使用独立地址。若无法下载远程脚本，可按下文从本地安装。
+
 ## 本地安装
 
 适用于已配置可信 HTTPS 脚本环境且能正常播放的用户。先检查模块和脚本来源，保留原有配置。
@@ -24,4 +36,4 @@ HBO Max 官方英文与简体中文双字幕。支持 Mac 上 FlClash 搭配 Saf
 
 ## 验证
 
-在仓库目录运行 `node tools/check.cjs`。已用 Node 24 验证，无需安装依赖、账号或联网。测试使用自拟字幕、模拟 HTTP 和虚拟时钟。详见 [版本记录](CHANGELOG.md)。
+在仓库目录运行 `node tools/check.cjs --release`。已用 Node 24 验证，无需安装依赖、账号或联网。测试使用自拟字幕、模拟 HTTP 和虚拟时钟。详见 [版本记录](CHANGELOG.md)。
