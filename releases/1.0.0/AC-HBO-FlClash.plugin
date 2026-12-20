@@ -1,0 +1,9 @@
+#!name=AC HBO Dual Subs · FlClash 1.0.0 (Remote)
+#!desc=HBO DASH · 官方英文与简中双字幕 · 英文在上，简中在下 · 请勿与其他 HBO 字幕模块同时启用
+
+[Script]
+http-response ^https:\/\/[a-z0-9.-]+\.e\.hbo(?::443)?\/[^?]*\.mpd(?:\?|$) requires-body=1, script-path=https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/0e6e797daece3b6262d5e021f5d8c5366e175872/AC-HBO-FlClash.js, tag=AC-HBO-FlClash-MPD, timeout=4
+http-response ^https:\/\/[a-z0-9.-]+\.e\.hbo(?::443)?\/[^?]*\.(?:web)?vtt(?:\?|$) requires-body=1, script-path=https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/0e6e797daece3b6262d5e021f5d8c5366e175872/AC-HBO-FlClash.js, tag=AC-HBO-FlClash-VTT, timeout=8
+
+[MITM]
+hostname = *.e.hbo

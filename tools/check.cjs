@@ -13,7 +13,19 @@ const local = read('AC-HBO-FlClash.plugin');
 const script = 'AC-HBO-FlClash.js';
 assert.match(version, /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/);
 assert(local.split('\n')[0].endsWith(' '+version));
-assert(read(script).split('\n')[0].includes(' '+version+' '));
+// 1.0.0 promotes the exact engine verified on both devices, including its RC1 header.
+if (version === '1.0.0') {
+  const base = JSON.parse(read('releases/1.0.0-rc.1/manifest.json'));
+  assert.equal(hash(script), '11a8d38ae9cd0cb6f26707f318aacbd8c24c8f5054ede2e54e87da5562b3a448');
+  assert.equal(hash(script), base.scriptSha256);
+  const oldRemote = read('releases/1.0.0-rc.1/AC-HBO-FlClash.plugin');
+  assert.equal(hash('releases/1.0.0-rc.1/AC-HBO-FlClash.plugin'), base.pluginSha256);
+  const oldLocal = oldRemote.replaceAll('https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/'+base.scriptCommit+'/'+script,script);
+  assert.equal(local.slice(local.indexOf('[Script]')), oldLocal.slice(oldLocal.indexOf('[Script]')));
+  console.log('Unchanged engine, HBO rules and RC1 manifest PASS');
+} else {
+  assert(read(script).split('\n')[0].includes(' '+version+' '));
+}
 assert.equal(local.split('\n').filter(x=>x.includes('script-path='+script+',')).length,2);
 assert.equal(local.trim().split('[MITM]')[1].trim(), 'hostname = *.e.hbo');
 const lock = 'releases/'+version+'/manifest.json';

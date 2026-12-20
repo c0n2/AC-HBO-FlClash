@@ -1,5 +1,5 @@
-#!name=AC HBO Dual Subs · FlClash 1.0.0-rc.1
-#!desc=HBO DASH · 官方英文与简中双字幕 · Mac Safari · 请勿与其他 HBO 字幕模块同时启用
+#!name=AC HBO Dual Subs · FlClash 1.0.0
+#!desc=HBO DASH · 官方英文与简中双字幕 · 英文在上，简中在下 · 请勿与其他 HBO 字幕模块同时启用
 
 [Script]
 http-response ^https:\/\/[a-z0-9.-]+\.e\.hbo(?::443)?\/[^?]*\.mpd(?:\?|$) requires-body=1, script-path=AC-HBO-FlClash.js, tag=AC-HBO-FlClash-MPD, timeout=4
