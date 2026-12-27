@@ -1,0 +1,17 @@
+'use strict';
+const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('node:path');
+const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
+const full=read('Install/AC-Universal-FlClash.plugin'),pair=read('Install/AC-HBO-Disney-Companion.plugin');
+const rules=x=>x.split('\n').filter(l=>l.startsWith('http-'));
+const hosts=x=>x.split('hostname = ')[1].trim().split(', ');
+const isNF=l=>l.includes('AC-Netflix-TTML.js');
+assert.equal(rules(full).length,8);
+assert.equal(rules(full).filter(isNF).length,1);
+assert.equal(full.replace('https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/1468d21fe03a12af7ee549c2e20013fd332d132d/AC-Netflix-TTML.js','AC-Netflix-TTML.js'),read('AC-Universal-FlClash.plugin'));
+assert.ok(rules(full).every(l=>l.includes('script-path=https://')));
+assert.deepEqual(rules(full).filter(l=>!isNF(l)),rules(pair));
+assert.deepEqual(hosts(pair),hosts(full).filter(s=>s!=='*.oca.nflxvideo.net'));
+assert.ok(!/nflxvideo|AC-Netflix|49172/.test(pair));
+assert.equal(pair,read('AC-HBO-Disney-Companion.plugin'));
+assert.equal(pair.replace(/script-path=https:\/\/[^,\s]+\//g,'script-path=').replace('2.1.0\n','2.1.0 Local\n'),read('Local/AC-HBO-Disney-Companion.plugin'));
+console.log('PASS: release matches source, companion keeps all seven HBO and Disney+ rules only');
