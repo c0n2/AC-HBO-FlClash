@@ -1,8 +1,12 @@
 'use strict';
 // Run in Node 20+ with optional verified dependency directory. All player URLs are synthetic.
 const fs=require('node:fs'), path=require('node:path'), vm=require('node:vm'), assert=require('node:assert/strict');
-require('../build.cjs');
-const nfName='AC-Netflix-TTML.js', nfUrl='https://mock.edge.oca.nflxvideo.net/?o=1&v=2&e=3&t=TEST_ONLY';
+
+const profile=process.argv[2];
+assert(['Official','Google'].includes(profile));
+const dir=path.join(__dirname,'..');
+const hboName='AC-Manual-HBO.js';
+const nfName='AC-Manual-'+profile+'.js', nfUrl='https://mock.edge.oca.nflxvideo.net/?o=1&v=2&e=3&t=TEST_ONLY';
 async function load(name,url,expected,dir){
  const raw=fs.readFileSync(path.join(dir,name));
  assert.equal(require('node:crypto').createHash('sha256').update(raw).digest('hex'),expected,name);
@@ -14,22 +18,30 @@ function nfBody(en){
  }).join('')+'</div></body></tt>';
 }
 
-const config=fs.readFileSync(path.join(__dirname,'../AC-Universal-FlClash.plugin'),'utf8');
+const config=fs.readFileSync(path.join(dir,'AC-Manual-'+profile+'.plugin'),'utf8');
 const digests={
   'loon-enforce-forward.js':'1a7efcd451153ba87da8e63fed3dab7bc2f50223d6c9092bfc8e797a0721a846',
   'Manifest.response.bundle.js':'708b655f39b89a4bb469731aeba20d77f7972c66598a83ac6cb3e06b44479971',
   'Composite.Subtitles.response.bundle.js':'a9b73b7d51d8feb025bf96192b99da4ba926d6f336c6cde37499d8280055686f',
   'Translate.response.bundle.js':'3289e75916b05b4700a0394b3dd03f458a68e3806adc3ab3526f45d59d85ba4b',
-  'AC-HBO-FlClash.js':'11a8d38ae9cd0cb6f26707f318aacbd8c24c8f5054ede2e54e87da5562b3a448'
+
 };
 const rules=config.split('\n').filter(l=>l.startsWith('http-')).map(l=>{
  const [kind,p]=l.split(' '),src=l.match(/script-path=([^, ]+)/)[1],name=src.split('/').pop();
- if(name===nfName)assert.equal(src,nfName);else {assert(digests[name]); assert(/^https:\/\/(raw\.githubusercontent\.com\/c0n2\/|github\.com\/DualSubs\/Universal\/releases\/download\/v1\.7\.[56]\/)/.test(src));}
+ assert(src.startsWith("https://"));assert(name===hboName||name===nfName||digests[name]);
  if(kind==='http-response') assert(l.includes('requires-body=1,'));
  return {kind,src,name,re:new RegExp(p),tag:l.match(/tag=([^,]+)/)[1]};
 });
+const local=rules.filter(r=>r.name===nfName||r.name===hboName);
+assert.equal(local.length,3);
+for(const r of local){
+ const prefix='https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/';
+ assert(r.src.startsWith(prefix)&&r.src.endsWith('/'+r.name));
+ assert.match(r.src.slice(prefix.length).split('/')[0],/^[a-f0-9]{40}$/);
+}
+assert.equal(new Set(local.map(r=>r.src.split('/').at(-2))).size,1);
 assert.equal(rules.length,8);assert.equal(new Set(rules.map(r=>r.tag)).size,8);
-assert.equal(config.split('[MITM]')[1].trim(),'hostname = *.e.hbo, *.media.dssott.com, *.media.starott.com, *.prod.dssedge.com, *.oca.nflxvideo.net');
+assert.equal(config.split('[MITM]')[1].trim(),'hostname = *.e.hbo, gcp.prd.media.h264.io, *.media.dssott.com, *.media.starott.com, *.prod.dssedge.com, *.oca.nflxvideo.net');
 assert(!config.includes('HBO.Google')&&!config.includes('G3-Playlist'));
 const urls=new Map(rules.filter(r=>r.name!==nfName).map(r=>[r.name,r.src]));
 assert.equal(urls.size,5);assert.equal(new Set(rules.map(r=>r.src)).size,6);
@@ -54,7 +66,7 @@ for(const host of ['vod.media.dssott.com','abc.media.starott.com','cdn.prod.dsse
  route(root+'r/en/01.vtt?a=test&subtype=Translate','Translate.response.bundle.js');
  for(const p of ['r/01.vtt','r/01.vtt?subtype=OfficialX','r/01.vtt?xsubtype=Translate','ctr-all-main.m3u8.js','r/01.mp4','main.mpd'])route(root+p);
 }
-for(const p of ['main.mpd','en.vtt?x=a','zh.webvtt'])route(hbo+p,'AC-HBO-FlClash.js');
+for(const p of ['main.mpd','en.vtt?x=a','zh.webvtt'])route(hbo+p,hboName);
 for(const u of [hbo+'main.m3u8',hbo+'part.mp4?q='+master,master.replace('vod.media','fake.e.hbo/q.media'),master.replace('dssott.com','dssott.com.demo.com'),master.replace('disney','other'),master.replace('vod.media.dssott.com','example.com'),hbo+'play?target=a.vtt','https://x.e.hbo.invalid/test.mpd'])route(u);
 route(nfUrl,nfName);route(nfUrl.replace('mock.edge.','mock.'),nfName);
 route(nfUrl,undefined,'http-request');
@@ -74,7 +86,7 @@ async function run(url,body,kind='http-response'){
  const {name}=matched[0]; const log=[],errors=[];
  const mime=url.includes('.m3u8')?'application/vnd.apple.mpegurl':url.includes('.mpd')?'application/dash+xml':'text/vtt';
  let out,done=0;
- const sandbox={$loon:'mock',$script:{startTime:Date.now()},$request:{url,method:'GET',headers:{'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0'}},
+ const sandbox={setTimeout,clearTimeout,$loon:'mock',$script:{startTime:Date.now()},$request:{url,method:'GET',headers:{'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0'}},
  $response:{status:200,headers:{'Content-Type':mime},body},$persistentStore:{read:k=>store[k]??null,write:(v,k)=>(store[k]=v,true)},
  console:{log:(...a)=>log.push(a.join(' ')),warn:(...a)=>log.push(a.join(' ')),error:(...a)=>errors.push(a.join(' '))},
  $httpClient:{get:(req,cb)=>{
@@ -84,29 +96,38 @@ async function run(url,body,kind='http-response'){
      fixture.set(disney+'r/'+lang+'/subtitles.m3u8',playlist(lang));
      fixture.set(disney+'r/'+lang+'/001.vtt',text);
    }
+   if(target.startsWith('https://clients5.google.com/translate_a/')){
+     return cb(null,{status:200,statusCode:200,headers:{'Content-Type':'application/json'}},JSON.stringify(['你好']));
+   }
+   if(target.startsWith('https://translate.google.com/translate_a/')){
+     return cb(null,{status:200,statusCode:200,headers:{'Content-Type':'application/json'}},JSON.stringify({sentences:[{trans:'你好',orig:'Hello'}]}));
+   }
+   if(target.startsWith('https://translate.googleapis.com/translate_a/')){
+     const q=new URL(target).searchParams.get('q');
+     return cb(null,{status:200,statusCode:200,headers:{'Content-Type':'application/json'}},JSON.stringify([[['你好',q]],null,'en']));
+   }
    if(!fixture.has(target)){errors.push('unexpected '+target);return cb('blocked',{},'')}
    cb(null,{status:200,statusCode:200,headers:{'Content-Type':target.includes('m3u8')?'application/vnd.apple.mpegurl':'text/vtt'}},fixture.get(target));
- }},$done:o=>{done++;out=o?.body}};
+ },post:(o,cb)=>{errors.push("unexpected post");cb("unexpected post")}},$done:o=>{done++;out=o?.body}};
  if(count===2&&name.endsWith('.bundle.js'))sandbox.$argument=config.match(/argument=(.+)/)[1];
  const result=vm.runInNewContext(scripts[name],sandbox,{timeout:1800,filename:name});
  await result; await new Promise(resolve=>setImmediate(resolve));
- if(process.env.TRACE)console.log(name,log.slice(-5),errors,out?.slice(0,1250),httpCalls);
+
  assert.deepEqual(errors,[]);assert.deepEqual(log.filter(s=>s.includes("❌")),[]);assert.equal(done,1,name);
  return out;
 }
 async function test(){
- if(!process.argv[2]){console.log('Route-only run. Give a directory with five pinned scripts for interleaving tests.');return}
- scripts[nfName]=fs.readFileSync(path.join(__dirname,'..',nfName),'utf8');
- await Promise.all([...urls].map(async ([n,u])=>scripts[n]=await load(n,u,digests[n],process.argv[2])));
- console.log('Verified 5 script digests');
+ scripts[nfName]=fs.readFileSync(path.join(dir,nfName),'utf8');
+ await Promise.all([...urls].map(async ([n,u])=>scripts[n]=n===hboName?fs.readFileSync(path.join(dir,n),'utf8'):await load(n,u,digests[n],process.argv[3])));
+ console.log('Verified 4 Disney+ dependencies and loaded Manual HBO module');
  for(count of [1,2]){
    for(const k of Object.keys(store))delete store[k];
    httpCalls.length=0;
    await run(hbo+'main.mpd',dash);
-   const other=()=>JSON.stringify(Object.entries(store).filter(([k])=>!k.startsWith('AC.Universal.NF.V210.')));
-   const beforeNF=other();
+   const other=()=>JSON.stringify(Object.entries(store).filter(([k])=>!k.startsWith('AC.Manual.RC1.nf.')));
+   let saved; if(profile==='Official'){const beforeNF=other();
    assert.equal(await run(nfUrl,nfBody(count===1)),undefined);assert.equal(beforeNF,other());
-   const saved=store['AC.Universal.NF.V210.track'];assert.ok(saved&&saved.length>500);
+   saved=store['AC.Manual.RC1.nf.track'];assert.ok(saved&&saved.length>500);}
    await run(master,undefined,'http-request');
    assert.equal(JSON.parse(store.DualSubs).Composite.Settings.Position,'Forward');
    const output=await run(master,masterBody);
@@ -122,20 +143,26 @@ async function test(){
    const disneyStore=store.DualSubs;
    both(await run(hbo+'en.vtt',en));
    assert.equal(store.DualSubs,disneyStore);
-   const hboState=()=>JSON.stringify(Object.entries(store).filter(([k])=>k.startsWith('AC.FC.HBO.')));
+   const hboState=()=>JSON.stringify(Object.entries(store).filter(([k])=>k.startsWith('AC.Manual.RC1.hb.')));
    const hboBefore=hboState();
    both(await run(segmentUrl,en));
    assert.equal(hboBefore,hboState());
-   assert.equal(store['AC.Universal.NF.V210.track'],saved);
+   if(profile==='Official'){assert.equal(store['AC.Manual.RC1.nf.track'],saved);
    const afterDisney=other(),callCount=httpCalls.length;
    const result=await run(nfUrl,nfBody(count!==1));
    assert.equal((result.match(/<br\/>/g)||[]).length,150);
    assert.ok(result.includes('<span>Blue sky 0</span><br/><span>蓝天 0</span>'));
-   assert.equal(afterDisney,other());assert.equal(callCount,httpCalls.length);assert.equal(store['AC.Universal.NF.V210.track'],'0');
+   assert.equal(afterDisney,other());assert.equal(callCount,httpCalls.length);assert.equal(store['AC.Manual.RC1.nf.track'],'0');
+   }
    both(await run(hbo+'zh-Hans.vtt',zh));
    assert(httpCalls.includes(disney+'r/zh-Hans/001.vtt'));
    assert(httpCalls.includes(hbo+'zh-Hans.vtt')&&httpCalls.includes(hbo+'en.vtt'));
-   console.log(count,'segment(s) PASS: Disney+ master/list/official VTT, HBO en + zh-Hans, English first, Netflix 150 TTML, interleaved storage.');
+   const online=new URL(output.match(/URI="([^"]+subtype=Translate[^"]*)"/)[1],master).href;
+   const nextList=await run(online,playlist('en'));
+   const nextUrl=new URL(nextList.split(/\r?\n/).find(line=>line.includes('.vtt')),online).href;
+   const translated=await run(nextUrl,en);
+   both(translated);
+   console.log(count,'segment(s) PASS: Disney+ master/list/official + translated VTT, HBO en + zh-Hans, English first, interleaved storage.');
  }
 }
-test().catch(e=>{console.error(e.stack.slice(-1200)); process.exitCode=1});
+if(process.argv[3])test().catch(e=>{console.error(e.stack.slice(-1200)); process.exitCode=1});

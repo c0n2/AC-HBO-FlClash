@@ -1,9 +1,9 @@
-// AC Universal 2.1.0. Netflix, one active player. No subrequests, logging or URL storage.
+// AC Universal Manual RC1. Netflix, one active player. No subrequests, logging or URL storage.
 (function () {
 'use strict';
 const route=/^https:\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)?\.oca\.nflxvideo\.net(?::443)?\/\?o=\d+&v=\d+&e=\d+&t=[^#\s]+$/;
 const TTL=120000, MAX_MS=18000, LIMIT=160000;
-const slot="AC.Universal.NF.V210.track", stats="AC.Universal.NF.V210.counts";
+const slot="AC.Manual.RC1.nf.track", stats="AC.Manual.RC1.nf.counts";
 function attr(s,n){
   const m=new RegExp('(?:^|\\s)(?:[\\w.-]+:)?'+n+'\\s*=\\s*("[^"]{1,64}"|\\x27[^\\x27]{1,64}\\x27)').exec(s);
   return m?m[1].slice(1,-1):'';
