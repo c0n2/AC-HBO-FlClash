@@ -1,0 +1,11 @@
+#!name=AC Netflix · 2.2.0 M1 Local MT
+#!desc=英语轨 → 本机 Apple 简中翻译。开启本机助手，关闭 2.1.0 后使用。翻译较慢时等助手完成后刷新。只支持 Mac，其他语言保持原文。
+
+[Rule]
+AND,((NETWORK,TCP),(DST-PORT,49172),(IP-CIDR,127.0.0.1/32,no-resolve)),DIRECT
+
+[Script]
+http-response ^https:\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)?\.oca\.nflxvideo\.net(?::443)?\/\?o=\d+&v=\d+&e=\d+&t=[^#\s]+$ requires-body=1, script-path=https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/24e7e671706d9227246a32941156ea9554ad8864/Local/AC-M1-Netflix.js, tag=AC-Netflix-Apple-M1, timeout=13
+
+[MITM]
+hostname = *.oca.nflxvideo.net
