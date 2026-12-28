@@ -1,0 +1,91 @@
+name: 'AC Universal iOS 2.3.0 Manual RC1 · Netflix Official'
+desc: 'Netflix 官方英中配对，首轨暂存本机。HBO 和 Disney+ 可在线翻译。勿与另一版、G3 或 DualSubs 同开。'
+category: AC Universal
+version: '2.3.0-rc.1'
+http:
+  mitm:
+    - '*.e.hbo'
+    - '*.prod.media.max.com'
+    - '*.prd.media.max.com'
+    - '*.prod.media.h264.io'
+    - '*.prd.media.h264.io'
+    - 'manifests.api.hbo.com'
+    - 'manifests.v2.api.hbo.com'
+    - '*.hbomaxcdn.com'
+    - '*.media.dssott.com'
+    - '*.media.starott.com'
+    - '*.prod.dssedge.com'
+    - '*.oca.nflxvideo.net'
+  script:
+    - match: '^https:\/\/(?:[a-zA-Z0-9.-]+\.e\.hbo|[a-zA-Z0-9.-]+\.pro?d\.media\.(?:max\.com|h264\.io)|manifests(?:\.v2)?\.api\.hbo\.com|[a-zA-Z0-9.-]+\.hbomaxcdn\.com)(?::443)?\/[^?#]*\.m3u8(?:\?|$)'
+      name: ACiOS-Official-HBO-Playlist
+      type: response
+      require-body: true
+      timeout: 8
+      max-size: 2097152
+    - match: '^https:\/\/(?:[a-zA-Z0-9.-]+\.e\.hbo|[a-zA-Z0-9.-]+\.pro?d\.media\.(?:max\.com|h264\.io)|manifests(?:\.v2)?\.api\.hbo\.com|[a-zA-Z0-9.-]+\.hbomaxcdn\.com)(?::443)?\/[^?#]*\.(?:web)?vtt(?:\?|$)'
+      name: ACiOS-Official-HBO-VTT
+      type: response
+      require-body: true
+      timeout: 10
+      max-size: 524288
+    - match: '^https:\/\/[a-zA-Z0-9.-]+\.(?:media\.dssott|media\.starott|prod\.dssedge)\.com(?::443)?\/(?:[^?#]*\/)?ps01\/disney\/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\/(?:cbcs|ctr|unenc|una-cbcs|una-ctr)-all-[^?#]+\.m3u8(?:\?|$)'
+      name: ACiOS-Official-Disney-Forward
+      type: request
+      require-body: false
+      timeout: 8
+    - match: '^https:\/\/[a-zA-Z0-9.-]+\.(?:media\.dssott|media\.starott|prod\.dssedge)\.com(?::443)?\/(?:[^?#]*\/)?ps01\/disney\/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\/(?:cbcs|ctr|unenc|una-cbcs|una-ctr)-all-[^?#]+\.m3u8(?:\?|$)'
+      name: ACiOS-Official-Disney-Master
+      type: response
+      require-body: true
+      timeout: 12
+      max-size: 2097152
+    - match: '^https:\/\/[a-zA-Z0-9.-]+\.(?:media\.dssott|media\.starott|prod\.dssedge)\.com(?::443)?\/(?:[^?#]*\/)?ps01\/disney\/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\/r\/[^?#]*(?:(?:composite|subtitles)_[^?#]+|subtitles)\.m3u8\?(?:[^#]*&)?subtype='
+      name: ACiOS-Official-Disney-List
+      type: response
+      require-body: true
+      timeout: 12
+      max-size: 2097152
+    - match: '^https:\/\/[a-zA-Z0-9.-]+\.(?:media\.dssott|media\.starott|prod\.dssedge)\.com(?::443)?\/(?:[^?#]*\/)?ps01\/disney\/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\/r\/[^?#]+\.vtt\?(?:[^#]*&)?subtype=(?:Official|External)(?:&|$)'
+      name: ACiOS-Official-Disney-Composite
+      type: response
+      require-body: true
+      timeout: 15
+      max-size: 1048576
+    - match: '^https:\/\/[a-zA-Z0-9.-]+\.(?:media\.dssott|media\.starott|prod\.dssedge)\.com(?::443)?\/(?:[^?#]*\/)?ps01\/disney\/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\/r\/[^?#]+\.vtt\?(?:[^#]*&)?subtype=Translate(?:&|$)'
+      name: ACiOS-Official-Disney-Translate
+      type: response
+      require-body: true
+      timeout: 28
+      max-size: 1048576
+    - match: '^https:\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)?\.oca\.nflxvideo\.net(?::443)?\/\?o=\d+&v=\d+&e=\d+&t=[^#\s]+$'
+      name: ACiOS-Official-Netflix
+      type: response
+      require-body: true
+      timeout: 12
+      max-size: 1572864
+script-providers:
+  ACiOS-Official-HBO-Playlist:
+    url: 'https://raw.githubusercontent.com/c0n2/Universal/3f8f9252fc4427cd03042b20188d665ee7feabe6/ac/rc2-g3/HBO.Google.compat.js'
+    interval: 86400
+  ACiOS-Official-HBO-VTT:
+    url: 'https://raw.githubusercontent.com/c0n2/Universal/3f8f9252fc4427cd03042b20188d665ee7feabe6/ac/rc2-g3/HBO.Google.compat.js'
+    interval: 86400
+  ACiOS-Official-Disney-Forward:
+    url: 'https://raw.githubusercontent.com/c0n2/Universal/e713d016eec726ddf1c1e981fba859a5ce974244/tools/loon-enforce-forward.js'
+    interval: 86400
+  ACiOS-Official-Disney-Master:
+    url: 'https://github.com/DualSubs/Universal/releases/download/v1.7.5/Manifest.response.bundle.js'
+    interval: 86400
+  ACiOS-Official-Disney-List:
+    url: 'https://github.com/DualSubs/Universal/releases/download/v1.7.5/Manifest.response.bundle.js'
+    interval: 86400
+  ACiOS-Official-Disney-Composite:
+    url: 'https://github.com/DualSubs/Universal/releases/download/v1.7.6/Composite.Subtitles.response.bundle.js'
+    interval: 86400
+  ACiOS-Official-Disney-Translate:
+    url: 'https://github.com/DualSubs/Universal/releases/download/v1.7.5/Translate.response.bundle.js'
+    interval: 86400
+  ACiOS-Official-Netflix:
+    url: 'https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/fb1b49a9eac9f5dd994b1e0e97300383e4bb3f5d/AC-Manual-Official.js'
+    interval: 86400
