@@ -1,3 +1,4 @@
+// iOS Manual RC1 for Loon. $httpClient timeout is in milliseconds.
 // AC Universal Manual RC1. Opt-in Netflix English to Simplified Chinese using Google.
 (function () {
 'use strict';
@@ -131,7 +132,7 @@ function google(rows,stillCurrent,finish,progress){
         pump();
       }
       try{
-        $httpClient.post({url:endpoint,timeout:9,'auto-redirect':false,'auto-cookie':false,
+        $httpClient.post({url:endpoint,timeout:9000,'auto-redirect':false,'auto-cookie':false,
           headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','Cache-Control':'no-store'},
           body:'q='+encodeURIComponent(g.text)},cb);
       }catch(_){cb(true)}
