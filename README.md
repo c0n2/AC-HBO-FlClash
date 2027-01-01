@@ -18,6 +18,12 @@ N4c 是单独的 Netflix 官方双字幕测试版，目标是英文在上、中�
 | Shadowrocket | [AC-NF-Diagnostic-R4.srmodule](https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/aee9bbf511b7dfb907e46948814e1f1ec7a85fc5/Shadowrocket/AC-NF-Diagnostic-R4.srmodule) | 模块 |
 | Stash | [AC-NF-Diagnostic-R4.stoverride](https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/aee9bbf511b7dfb907e46948814e1f1ec7a85fc5/Stash/AC-NF-Diagnostic-R4.stoverride) | 覆写 |
 
+### Loon 可选轻量配置
+
+[Loon N4c Lite](Loon/AC-NF-Diagnostic-R4-Lite.plugin) 适用于支持[新版脚本语法](https://nsloon.app/docs/Script/script_v2/)的 Loon 3.5.1 (983) 及以上版本。与标准版二选一，使用同一份固定版本的脚本。简繁判断、重取规则、缓存位置和期限都不变。此配置用于排查代理连接中断，尚未确认改善幅度。
+
+轻量配置在匹配响应时筛选状态、类型和长度，排除明确标为音视频的响应。仅接收指定文字类型、通用二进制类型或缺少类型的候选。206 要求范围总长小于 1,000,000 字节，200 要求明确的长度且小于同一上限。限制依据头部声明，无法保证实际内存占用。类型不符、长度缺失的完整字幕或较大字幕可能被跳过。只有下次符合筛选条件的响应才会触发旧缓存清理。若漏配增加，可停用轻量配置并恢复标准版。
+
 ### 试用
 
 1. 在已有脚本环境下，暂时关闭 N4b、N4 初版、N3b 和其他 Netflix 字幕脚本，保留配置。导入所用客户端对应的文件，单独启用 N4c，确认已下载 AC-N4c-Netflix-Official。无需为本次升级更换证书。
