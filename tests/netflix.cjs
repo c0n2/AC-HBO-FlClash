@@ -1,9 +1,9 @@
 'use strict';
 // Synthetic data only. All possible network callbacks are traps.
 const assert=require('node:assert/strict'),test=require('node:test'),fs=require('node:fs'),vm=require('node:vm');
-const script=fs.readFileSync(__dirname+'/../AC-NF-iOS-R2.js','utf8');
+const script=fs.readFileSync(__dirname+'/../AC-NF-iOS-R3.js','utf8');
 const url='https://mock.edge.oca.nflxvideo.net/?o=1&v=2&e=3&t=PRIVATE_FIXTURE';
-const ns='AC.NFiOS.D2.',key=ns+'track';
+const ns='AC.NFiOS.D3.',key=ns+'track';
 const str=(en,i)=>en?'This is the blue boat and we can see it '+i:'这是我们的蓝色小船，在这里 '+i;
 function tt(l,n=105,step=4400){
  return '<tt xml:lang="'+l+'"><body><div>'+Array.from({length:n},(_,i)=>
@@ -24,7 +24,7 @@ function player(app='Loon',limits={}){
    $response:{body,headers:opt.headers??{},[app==='Loon'?'status':'statusCode']:opt.status??200},
    Date:{now:()=>now},$persistentStore:{
     read:k=>db[k]??null,
-    write:(v,k)=>{if(limits.noWrite)return false;if(limits.fail&&k===key)return false;if(limits.truncate&&k===key&&v.length>4)v=v.slice(0,22);db[k]=v;return true}},
+    write:(v,k)=>{if(limits.noWrite||(limits.retryFailure&&k===key&&v.includes('"retry":')))return false;if(limits.fail&&k===key)return false;if(limits.truncate&&k===key&&v.length>4)v=v.slice(0,22);db[k]=v;return true}},
    $httpClient:{get:stop,post:stop},fetch:stop,$task:{fetch:stop},
    $notification:{post:(...a)=>{if(limits.deny)throw Error('denied');notices.push(a.join(' '))}},
    console:{log:m=>logs.push(m)},$done:o=>outs.push(o)
@@ -44,7 +44,7 @@ for(const app of ['Loon','Shadowrocket']){
     const p=player(app);assert.equal(p.run(a),a);assert.match(p.logs.at(-1),/WAIT/);
     const out=p.run(b);assert.equal((out.match(/<br\/>/g)||[]).length,105);
     assert(out.indexOf('blue boat')<out.indexOf('小船'));assert.match(p.logs.at(-1),/OK/);
-    assert.equal(p.db[key],'0');assert.doesNotMatch(JSON.stringify(p.db),/boat|小船|PRIVATE_FIXTURE/);
+    assert(JSON.parse(p.db[key]).retry);p.tick(15000);p.run('');assert.equal(p.db[key],'0');assert.doesNotMatch(JSON.stringify(p.db),/boat|小船|PRIVATE_FIXTURE/);
    }
   });
  }
@@ -129,7 +129,7 @@ test('preserve TTML namespaces, ticks, line breaks and byte order mark',()=>{
 test('unknown format, empty content and missing track labels have distinct codes',()=>{
  const p=player();
  for(const [body,code] of [['','SKIP EMPTY'],['#EXTM3U','SKIP OTHER'],[vtt('es'),'LANG'],[tt('en',8),'SHORT'],[tt('en').replace('2100ms','bad'),'PARSE']]){
-  assert.equal(p.run(body),body);assert(p.logs.at(-1).startsWith('AC-N2 '+code));
+  assert.equal(p.run(body),body);assert(p.logs.at(-1).startsWith('AC-N3 '+code));
  }
  assert.equal(p.db[key],undefined);
 });
@@ -160,7 +160,7 @@ for(const app of ['Loon','Shadowrocket']){
   const m=Buffer.byteLength(z.slice(0,l)),end=Buffer.byteLength(z.slice(0,r));
   for(const [raw,range,pos] of [[z.slice(0,l),'0-'+(m-1),'HEAD'],[z.slice(l,r),m+'-'+(end-1),'MID'],[z.slice(l),m+'-'+(n-1),'TAIL']]){
    p.tick(13000);assert.equal(p.run(raw,part('bytes '+range+'/'+n)),raw);
-   assert.equal(p.logs.at(-1),'AC-N2 SLICE TT '+pos);
+   assert.equal(p.logs.at(-1),'AC-N3 SLICE TT '+pos);
    assert.equal(p.db[key],keep);assert.equal(Object.keys(p.outputs.at(-1)).length,0)
   }
   p.run(vtt('en'),{status:206});
@@ -178,7 +178,7 @@ for(const app of ['Loon','Shadowrocket']){
   assert.match(result,/🚤/);assert(result.startsWith('\uFEFF'));assert.equal((result.match(/<br\/>/g)||[]).length,105);
   assert.equal(h['Content-Range'],'bytes 0-'+(size-1)+'/'+size);assert.equal(h['Content-Length'],String(size));
   assert.deepEqual(Object.keys(h).sort(),['Content-Length','Content-Range','Content-Type']);
-  assert.equal(p.db[key],'0');assert.match(p.logs.at(-1),/OK TT ZT 105 105 FULL/);
+  assert(JSON.parse(p.db[key]).retry);assert.match(p.logs.at(-1),/OK TT ZT 105 105 FULL/);
  });
  test(app+' full decoded WebVTT returns uncompressed text with current byte range',()=>{
   const p=player(app),a=vtt('en'),b=vtt('zh'),n=require('node:zlib').brotliCompressSync(b).length;
@@ -194,7 +194,7 @@ test('no trust in missing, invalid or conflicting bounds, corrupted text, or uns
  [part('bytes 0-999/1000',{'content-encoding':'gzip'}),'ENC'],[span(n+3,{'content-type':'application/ttml+xml'}),'SIZE'],
  [span(n,{'content-LENGTH':'1'}),'SIZE'],[span(n,{'content-encoding':'xyz'}),'ENC'],[span(n,{'content-encoding':'br'}),'ENC',z.slice(0,-5)],
  [span(n),'ENC',z.replace('小','\uFFFD')],[{...part('bytes 1-20/30'),status:200},'NOHDR'],[span(n,{'Content-Type':'text/vtt'}),'FORMAT']]){
-  assert.equal(p.run(body,opts),body);assert.equal(p.db[key],first);assert(p.logs.at(-1).startsWith('AC-N2 '+reason+' '),p.logs.at(-1));
+  assert.equal(p.run(body,opts),body);assert.equal(p.db[key],first);assert(p.logs.at(-1).startsWith('AC-N3 '+reason+' '),p.logs.at(-1));
   assert.deepEqual(Object.keys(p.outputs.at(-1)),[]);
  }
  assert.equal(p.notices.length,2);
@@ -225,4 +225,57 @@ test('reject incomplete XML, nested documents and non-UTF-8 declarations',()=>{
 test('at precisely 120 seconds the first track expires, and no N1 state is consumed',()=>{
  const p=player();p.db['AC.NFiOS.D1.track']='OLD';p.run(e);p.tick(120000);
  assert.equal(p.run(z),z);assert.match(p.logs.at(-1),/WAIT TT ZT/);assert.equal(p.db['AC.NFiOS.D1.track'],'OLD');
+});
+// N3: a replay may carry different transfer headers, but not a different document.
+const whole=(s,status)=>status===206?span(Buffer.byteLength(s)):{status:200};
+for(const app of ['Loon','Shadowrocket'])for(const make of [tt,vtt])for(const status of [200,206])for(const [la,lb] of [['en','zh'],['zh','en']]){
+ test([app,make.name,status,la,'repeated target and hard expiry'].join(' '),()=>{
+  const a=make(la),b=make(lb),p=player(app,{deny:true});
+  const go=s=>p.run(s,whole(s,status));
+  go(a);p.tick(1000);go(make(lb,4));p.tick(27000);
+  const good=go(b);
+  assert(good.includes('blue boat')&&good.includes('小船'));assert.match(p.logs.at(-1),/ OK /);
+  const kept=p.db[key];assert(!kept.includes(lb==='en'?'blue boat':'小船'));
+  p.tick(400);const again=go(b);assert.equal(again,good);assert.equal(kept,p.db[key]);
+  assert.match(p.logs.at(-1),/REPLAY/);assert.equal(p.notices.length,0);
+  p.tick(14000);assert.equal(p.run(b,whole(b,status===206?200:206)),good);
+  assert.equal(p.db[key],kept);assert.match(p.db.ac3,/WAIT[\s\S]*SHORT[\s\S]*OK[\s\S]*REPLAY/);
+  assert.doesNotMatch(p.db.ac3,/blue boat|小船|https?:|PRIVATE_FIXTURE|SYNTHETIC/);
+  p.tick(600);assert.equal(go(b),b);assert.match(p.logs.at(-1),/WAIT/);
+ });
+}
+test('duplicate first track does not extend 120 s or break a retry window',()=>{
+ const p=player();p.run(e);p.tick(119000);p.run(e);p.tick(100);
+ const out=p.run(z);assert.match(out,/<br\/>/);p.tick(500);assert.equal(p.run(e),e);
+ assert.equal(p.run(z),out);p.tick(400);p.run('m',{headers:{'Content-Type':'audio/mp4'}});assert.equal(p.db[key],'0');
+});
+test('different content at identical times is never treated as a replay',()=>{
+ for(const alt of [z.replace('小船','花园'),z.replace('zh-Hant','zh-Hans'),tt('zh',110,4200),vtt('zh')]){
+  const p=player();p.run(e);p.run(z);p.tick(40);assert.equal(p.run(alt),alt);assert.match(p.logs.at(-1),/WAIT/);
+ }
+});
+test('late or malformed data and incomplete ranges do not consume a valid replay',()=>{
+ const p=player();p.run(e);const good=p.run(z),kept=p.db[key];
+ for(const [body,options] of [[z,part('bytes 0-10/999')],[z,{status:206}],[tt('fr'),{}],['<tt bad>',{}],[tt('zh',3),{}]]){
+  assert.equal(p.run(body,options),body);assert.equal(p.db[key],kept);
+ }
+ assert.equal(p.run(z),good);
+});
+test('failure to retain the first track still returns the initial merge and retires the slot',()=>{
+ const p=player('Loon',{retryFailure:true});p.run(e);assert.match(p.run(z),/<br\/>/);
+ assert.equal(p.db[key],'0');assert.match(p.db.ac3,/NOKEEP/);assert.equal(p.run(z),z);
+});
+test('invalid expiry, rollback and damaged replay state cannot authorize a replay',()=>{
+ for(const damage of [v=>v.retry.until+=1,v=>v.retry.at+=20000,v=>v.retry.tag='wrong',v=>v.retry=null,v=>v.at+=999999]){
+  const p=player();p.run(e);p.run(z);const v=JSON.parse(p.db[key]);damage(v);p.db[key]=JSON.stringify(v);
+  assert.equal(p.run(z),z);
+ }
+ const p=player();p.run(e);p.tick(1000);p.run(z);p.tick(-100);assert.equal(p.run(z),z);
+});
+test('bounded diagnostic history, no duplicate alerts, cannot touch earlier releases',()=>{
+ const p=player();p.db['AC.NFiOS.D2.track']='OLD';p.run(e);const out=p.run(z);
+ for(let i=0;i<25;i++){p.tick(30);assert.equal(p.run(z),out)}
+ assert.equal(p.notices.length,2);assert.equal(p.db['AC.NFiOS.D2.track'],'OLD');
+ assert(p.db.ac3.length<750);assert(p.db.ac3.split('\n').length<=10);assert.match(p.db.ac3,/REPLAY/);
+ p.tick(16000);p.run('abc');assert.doesNotMatch(JSON.stringify(p.db),/blue boat|小船|PRIVATE_FIXTURE|SYNTHETIC/);
 });

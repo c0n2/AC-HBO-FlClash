@@ -1,11 +1,11 @@
-// AC Netflix iOS diagnostic R2. Official bilingual pairing only.
+// AC Netflix iOS diagnostic R3. Official bilingual pairing only.
 // Local 120 s cache for one complete track. No remote lookups, titles or URLs.
 // Only fixed diagnostics, format, language and cue counts go to the local UI.
 (function(){
 'use strict';
 const route=/^https?:\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.oca\.nflxvideo\.net(?::(?:80|443))?\/\?o=\d+&v=\d+&e=\d+&t=[^\s#]+$/;
-const ns='AC.NFiOS.D2.',slot=ns+'track',notice=ns+'notice';
-const TTL=120000,MAX_MS=18000,LIMIT=160000;
+const ns='AC.NFiOS.D3.',slot=ns+'track',notice=ns+'notice';
+const TTL=120000,RETRY=15000,MAX_MS=18000,LIMIT=160000;
 const read=k=>$persistentStore.read(k)||'';
 const put=(k,v)=>$persistentStore.write(v,k)!==false&&read(k)===v;
 // A changing format, count, language or slice position cannot restart a timer.
@@ -17,8 +17,32 @@ function permit(group){
   return put(key,String(now));
  }catch(_){return false}
 }
+// Small local history for the Loon "read specified data" dialog. No input text,
+// URLs or headers. Times are seconds since the top of the UTC hour.
+function record(line){
+ try{
+  if(!/^[A-Z0-9* ]{1,60}$/.test(line))return;
+  const rows=read('ac3').slice(-740).split('\n').filter(s=>/^\d{1,4} [A-Z0-9* ]{1,60}$/.test(s));
+  rows.push(Math.floor(Date.now()/1000)%3600+' '+line);
+  put('ac3',rows.slice(-10).join('\n'));
+ }catch(_){}
+}
+// A cheap discriminator for non-adversarial repeated subtitle payloads. This is
+// never used for security. The same language, format and timing checks still apply.
+function signature(s,x){
+ let a=0,b=0;
+ for(let i=0;i<s.length;i++){
+  const k=s.charCodeAt(i);
+  a=(Math.imul(a,31)+k)>>>0;
+  b=(Math.imul(b,65599)+k)>>>0;
+ }
+ return [x.fmt,x.l,s.length,a,b].join(':');
+}
 function skip(kind){
- if(permit('skip.'+kind))try{console.log('AC-N2 SKIP '+kind)}catch(_){}
+ if(permit('skip.'+kind)){
+  record('SKIP '+kind);
+  try{console.log('AC-N3 SKIP '+kind)}catch(_){}
+ }
 }
 function report(code,x,detail){
  const info=[];
@@ -26,8 +50,9 @@ function report(code,x,detail){
  if(x&&x.n)info.push((['?','EN','ZT','ZS','ZH'][x.l]||'?')+(x.guessed?'*':''),x.n);
  if(detail!==undefined)info.push(detail);
  const group=code==='WAIT'||code==='OK'?code:'issue';
- try{console.log(('AC-N2 '+code+' '+info.join(' ')).trim())}catch(_){}
- if(!permit(group))return;
+ try{console.log(('AC-N3 '+code+' '+info.join(' ')).trim())}catch(_){}
+ record((code+' '+info.join(' ')).trim());
+ if(code==='REPLAY'||code==='SAME'||!permit(group))return;
  const msg={
   WAIT:x&&x.l===1?'已收到英文，两分钟内切一次中文':'已收到中文，两分钟内切一次英语或英语 CC',
   OK:'已返回英上中下双字幕，请核对画面',
@@ -38,7 +63,7 @@ function report(code,x,detail){
   PARSE:'时间码或文件结构不支持', BIG:'字幕超过本地处理上限',
   RACE:'字幕请求重叠，请等首轨显示后再切换', ERROR:'未能处理，已保留原字幕'
  };
- try{$notification.post('AC-N2 '+code,info.join(' '),msg[code]||'已保留原字幕')}catch(_){}
+ try{$notification.post('AC-N3 '+code,info.join(' '),msg[code]||'已保留原字幕')}catch(_){}
 }
 function header(name){
  const hs=$response.headers||{};
@@ -266,6 +291,13 @@ function unpack(raw,now){
   const data=JSON.parse(raw);
   if(!data||!['VTT','TT'].includes(data.fmt)||!Array.isArray(data.cues)||data.cues.length>2500)return;
   if(!Number.isSafeInteger(data.at)||now<data.at||now-data.at>=TTL)return;
+  const isTag=t=>typeof t==='string'&&/^(?:VTT|TT):[1-4]:\d{1,7}:\d{1,10}:\d{1,10}$/.test(t);
+  if(!isTag(data.first)||!Number.isSafeInteger(data.until)||now>=data.until)return;
+  if(data.retry!==undefined){
+   const r=data.retry;
+   if(!r||!isTag(r.tag)||!Number.isSafeInteger(r.at)||r.at<data.at||r.at>now||
+      r.until!==Math.min(r.at+RETRY,data.at+TTL)||data.until!==r.until)return;
+  }else if(data.until!==data.at+TTL)return;
   data.cues=data.cues.map(c=>({a:c[0],b:c[1],t:c[2]}));
   if(allowed(data)&&data.cues.every(c=>valid(c)&&c.a>=data.lo*1000&&c.b<=data.hi*1000))return data;
  }catch(_){}
@@ -336,8 +368,8 @@ function run(){
  // Do not parse the cached cue list for every video or audio chunk.
  let saved;
  try{saved=read(slot)}catch(_){if(candidate)return report('STORE');return}
- const stamp=saved&&/^\{"at":(\d{1,16}),/.exec(saved.slice(0,32));
- if(!candidate&&(!saved||saved==='0'||(stamp&&now>=+stamp[1]&&now-Number(stamp[1])<TTL)))return;
+ const stamp=saved&&/^\{"at":(\d{1,16}),"until":(\d{1,16}),/.exec(saved.slice(0,64));
+ if(!candidate&&(!saved||saved==='0'||(stamp&&now>=+stamp[1]&&now<+stamp[2]&&+stamp[2]<=Number(stamp[1])+TTL)))return;
  const prev=unpack(saved,now);
  if(!prev&&saved&&saved!=='0'){
   if(read(slot)!==saved)return candidate?report('RACE'):undefined;
@@ -363,8 +395,9 @@ function run(){
  if(x.l===0){x.l=infer(x.cues);x.guessed=!!x.l}
  if(x.l<=0)return report('LANG',x);
  if(!allowed(x))return report('PARSE',x);
+ const tag=signature(input,x);
  function stage(reason){
-  const raw=JSON.stringify({at:now,l:x.l,n:x.n,lo:x.lo,hi:x.hi,fmt:x.fmt,map:x.map,cues:x.cues.map(c=>[c.a,c.b,c.t])});
+  const raw=JSON.stringify({at:now,until:now+TTL,first:tag,l:x.l,n:x.n,lo:x.lo,hi:x.hi,fmt:x.fmt,map:x.map,cues:x.cues.map(c=>[c.a,c.b,c.t])});
   if(raw.length>LIMIT)return report('BIG',x);
   if(read(slot)!==saved)return report('RACE',x);
   let ok=false;
@@ -375,7 +408,10 @@ function run(){
   }
   report(reason,x,mode);
  }
+ if(prev&&prev.first===tag)return report('SAME',x,mode);
  if(!prev||(prev.l===1)===(x.l===1))return stage('WAIT');
+ // A different target must start a fresh pair, even with an identical timeline.
+ if(prev.retry&&prev.retry.tag!==tag)return stage('WAIT');
  if(prev.fmt!==x.fmt||prev.map!==x.map||!compatible(x,prev))return stage('TIME');
  const res=combine(body,x,prev.cues);
  if(!res.body)return stage('ALIGN');
@@ -383,8 +419,29 @@ function run(){
  const response=ranged?fullResult(merged):{body:merged};
  if(!response)return report('ENC',x);
  if(read(slot)!==saved)return report('RACE',x);
- if(!put(slot,'0'))return report('STORE',x);
- report('OK',x,res.matched+' '+mode);
+ const end=Date.now();
+ if(end<now||end>=prev.until){
+  if(read(slot)===saved)put(slot,'0');
+  return report('RACE',x);
+ }
+ if(!prev.retry){
+  const first=JSON.parse(saved);
+  first.until=Math.min(first.at+TTL,end+RETRY);
+  first.retry={at:end,until:first.until,tag};
+  const raw=JSON.stringify(first);
+  if(read(slot)!==saved)return report('RACE',x);
+  let kept=false;
+  try{kept=raw.length<=LIMIT&&put(slot,raw)}catch(_){}
+  if(!kept){
+   // The first response is still useful when the optional retry slot is full.
+   try{
+    const cur=read(slot);
+    if(cur===saved||(cur&&raw.startsWith(cur)))put(slot,'0');
+   }catch(_){}
+   record('NOKEEP');
+  }
+ }
+ report(prev.retry?'REPLAY':'OK',x,res.matched+' '+mode);
  return response;
 }
 let output;
