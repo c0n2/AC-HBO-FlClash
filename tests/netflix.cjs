@@ -496,3 +496,23 @@ for(const app of ['Loon','Shadowrocket','Stash']){
   assert.match(p.logs.at(-1),/STORE/);
  });
 }
+
+// Prefetch matrix with a small timing offset, retries and independently bounded lifetimes.
+for(const app of ['Loon','Stash','Shadowrocket'])for(const lang of ['zh-Hant','zh-Hans'])
+for(const src of ['en',lang])for(const order of [[0,1],[1,0]])for(const out of [[0,1],[1,0]])for(const delay of [3000,62000,116000]){
+ const title=[app,lang,src,'source',order.join(''),'target',out.join(''),'delay',delay].join(' ');
+ test(title,()=>{
+  const p=player(app);const dst=src==='en'?lang:'en';
+  for(const i of order){p.run(...series(src,i));p.tick(100)}
+  p.tick(delay);
+  for(const i of [...out,...out]){
+   const target=series(dst,i,{offset:175});
+   const v=p.run(...target);assert.match(v,/blue boat/);assert.match(v,lang==='zh-Hant'?/綠船/:/绿船/);
+   assert.equal(Buffer.byteLength(v),Buffer.byteLength(target[0]));
+   assert.equal(p.outputs.at(-1).headers['Content-Range'],target[1].headers['Content-Range']);
+   assert.match(p.logs.at(-1),/OK|REPLAY/);
+   p.tick(250);
+  }
+  p.tick(15001);p.run('x');assert.equal(p.db[key],'0');
+ });
+}
