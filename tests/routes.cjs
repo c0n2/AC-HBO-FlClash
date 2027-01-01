@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const parse=f=>fs.readFileSync(__dirname+'/../'+f,'utf8');
-const source='https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/cb6444a1c10784468ce114a6e87fec2ef6f83532/AC-NF-iOS-R3.js';
+const source='https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/cc8d34d55be3bbba7522af36f8e689f213d809e0/AC-NF-iOS-R3.js';
 const code=parse('AC-NF-iOS-R3.js');
 assert.doesNotMatch(code,/\$httpClient|\$task|\$request\.headers|\bfetch\s*\(|XMLHttpRequest|translate\.google/);
 for(const [name,loon] of [['Loon/AC-NF-Diagnostic-R3.plugin',true],['Shadowrocket/AC-NF-Diagnostic-R3.srmodule',false]]){
