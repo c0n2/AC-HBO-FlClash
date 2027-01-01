@@ -1,47 +1,33 @@
-// Run with Apple JavaScriptCore's jsc command in the project root.
-// No HTTP implementation is provided. All text and responses are synthetic.
+// Apple JavaScriptCore command-line replay. Purely synthetic, no networking.
 (function(){
- const requireThat=(ok,msg)=>{if(!ok)throw new Error(msg)};
- const source=f=>read((f==='AC-Netflix-Google-Loon.js'?'Loon/':'dev/deps/')+f);
- const compile=s=>Function('$request','$response','$persistentStore','$httpClient','$done','setTimeout','clearTimeout',s);
- const names=Object.keys(JSON.parse(read('tests/deps.json')));
- for(const f of names)compile(source(f));
- print('JavaScriptCore syntax: '+names.length+' files PASS');
- function session(file){
-  const db={},calls=[],pending=[],fn=compile(source(file));
-  const network={post:(o,cb)=>{
-   calls.push(o.timeout);
-   const lines=decodeURIComponent(o.body.slice(2)).split('\n');
-   pending.push(()=>cb(null,{statusCode:200},JSON.stringify([lines.map(l=>[l.slice(0,6)+'蓝海',l])])));
-  }};
-  const store={read:k=>db[k]??null,write:(v,k)=>{db[k]=v;return true}};
-  function play(body){
-   const result=[];
-   fn({url:'https://mock.oca.nflxvideo.net/?o=1&v=2&e=3&t=MOCK'}, {body,statusCode:200},store,network,v=>result.push(v),undefined,undefined);
-   let cap=50;
-   while(pending.length&&cap-->0)pending.pop()();
-   requireThat(result.length===1&&!pending.length,'missing or duplicate completion');
-   return result[0].body||body;
+ const code=read('AC-NF-iOS-R1.js');
+ function check(test,label){if(!test)throw Error(label)}
+ const format=(ch,vtt,short=false)=>{
+  let out=vtt?'WEBVTT\nLanguage: '+(ch?'zh':'en')+'\n\n':'<tt xml:lang="'+(ch?'zh':'en')+'"><body><div>';
+  const stamp=x=>new Date(x).toISOString().slice(11,23);
+  for(let i=0;i<(short?5:800);i++){
+   const a=i*4000,b=a+2200,t=(ch?'这是一艘小船':'This is the blue boat')+i;
+   out+=vtt?stamp(a)+' --> '+stamp(b)+'\n'+t+'\n\n':'<p begin="'+a+'ms" end="'+b+'ms">'+t+'</p>';
   }
-  return {play,db,calls};
- }
- const tt=(l,n=800)=>'<tt xml:lang="'+l+'"><body><div>'+Array.from({length:n},(_,i)=>'<p begin="'+(i*3500)+'ms" end="'+(i*3500+2500)+'ms">'+(l==='en'?'Blue ocean ':'蓝海 ')+i+'</p>').join('')+'</div></body></tt>';
- const en=tt('en'),zh=tt('zh-Hant'),o=session('AC-Manual-Official.js');
- for(const pair of [[en,zh],[zh,en],[en,tt('zh-Hans')]]){
-  const [a,b]=pair;
-  requireThat(o.play(a)===a&&o.play(a)===a,'first/duplicate');
-  const both=o.play(b);
-  requireThat((both.match(/<br\/>/g)||[]).length===800&&both.indexOf('Blue ocean')<both.indexOf('蓝海'),'pairing');
- }
- requireThat(o.calls.length===0&&o.db['AC.Manual.RC1.nf.track']==='0','official storage');
- print('JavaScriptCore Netflix official + first-track expiry on merge PASS');
- for(const [file,unit] of [['AC-Netflix-Google-Loon.js',9000],['AC-Manual-Google.js',9]]){
-  const t=session(file);
-  requireThat(t.play(zh)===zh&&!t.calls.length,'translated Chinese');
-  const both=t.play(en),n=t.calls.length;
-  requireThat(n>=3&&t.calls.every(ms=>ms===unit),'timeout units');
-  requireThat((both.match(/蓝海/g)||[]).length===800,'reordered batch');
-  requireThat(t.play(en)===both&&t.calls.length===n&&t.db['AC.Manual.RC1.nf.cache']==='0','replay');
-  print('JavaScriptCore '+file+' out-of-order replies and replay PASS');
+  return out+(vtt?'':'</div></body></tt>');
+ };
+ for(const vtt of [false,true])for(const startCN of [false,true]){
+  const db={},logs=[],n=[];
+  const store={read:k=>db[k]??null,write:(v,k)=>(db[k]=v,true)};
+  const fun=Function('$request','$response','$persistentStore','console','$notification','$done',code);
+  function run(body,status){
+   const out=[];
+   fun({url:'https://demo.oca.nflxvideo.net/?o=8&v=2&e=9&t=TEST'}, {statusCode:status||200,body},
+    store,{log:v=>logs.push(v)},{post:(a,b,c)=>n.push([a,b,c])},o=>out.push(o.body));
+   check(out.length===1,'callback');return out[0];
+  }
+  check(!run(format(startCN,vtt)),'first');
+  check(!run(format(!startCN,vtt,true)),'short');
+  check(!run('',206),'partial');
+  const result=run(format(!startCN,vtt));
+  check(result&&(result.match(/小船/g)||[]).length===800&&result.indexOf('boat')<result.indexOf('小船'),'pair');
+  check(!/小船|boat|nflxvideo|TEST/.test(JSON.stringify([n,logs,db])),'privacy');
+  check(n[0][0].includes('WAIT')&&n.at(-1)[0].includes('OK'),'status');
+  print('PASS '+(vtt?'VTT':'TTML')+' '+(startCN?'ZH-EN':'EN-ZH')+' 800');
  }
 })();
