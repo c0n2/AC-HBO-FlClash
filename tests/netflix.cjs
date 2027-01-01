@@ -516,3 +516,54 @@ for(const src of ['en',lang])for(const order of [[0,1],[1,0]])for(const out of [
   p.tick(15001);p.run('x');assert.equal(p.db[key],'0');
  });
 }
+
+// A second representation can arrive just after a native player's range.
+function syntheticFull(lang, count=7){
+ const tracks=Array.from({length:count},(_,i)=>series(lang,i)[0]);
+ return tracks[0]+tracks.slice(1).map(s=>s.slice(s.indexOf('\n\n')+2)).join('');
+}
+for(const app of ['Loon','Shadowrocket','Stash']){
+ for(const first of ['zh-Hans','zh-Hant','en']){
+  const other=first==='en'?'zh-Hant':'en';
+  test(app+' '+first+' whole duplicate preserves two original ranges and clocks',()=>{
+   const p=player(app),full=syntheticFull(first);
+   p.run(...series(first,3));p.tick(1100);p.run(...series(first,2));
+   const before=p.db[key];p.tick(700);assert.equal(p.run(full),full);
+   assert.equal(p.db[key]===before,true,'pending windows replaced by whole file');
+   assert.match(p.db.ac4,/KEEP/);p.tick(24000);
+   const target=series(other,2);
+   const merged=p.run(...target);
+   assert.equal(hits(merged,'blue boat'),23);assert.equal(Buffer.byteLength(merged),Buffer.byteLength(target[0]));
+   assert.match(p.logs.at(-1),/ OK /);
+   const retry=p.db[key];p.tick(5000);p.run(full);assert.equal(p.db[key]===retry,true);
+   p.tick(9999);assert.equal(p.run(...target),merged);assert.match(p.logs.at(-1),/REPLAY/);
+   p.tick(1);p.run('');assert.equal(JSON.parse(p.db[key]).lo,165);
+   p.tick(79199);p.run('');assert.equal(JSON.parse(p.db[key]).until,620000);
+   p.tick(1);p.run('');assert.equal(p.db[key],'0');
+  });
+ }
+ test(app+' unlabelled duplicate never extends the original deadline',()=>{
+  const p=player(app),body=windowBody('zh',0,150,true,true),a=windowBody('zh',0,54);
+  p.run(a,bytes(a));const early=p.db[key];p.tick(119900);p.run(body);
+  assert.equal(early===p.db[key],true);p.tick(100);p.run('');assert.equal(p.db[key],'0');
+ });
+ test(app+' changed text, clocks, script variant or a missing window cannot count as a duplicate',()=>{
+  const full=syntheticFull('zh-Hant');
+  for(const b of [full.replace('綠船','小船'),full.replace('00:00:02.100','00:00:02.120'),
+   full.replace('WEBVTT','WEBVTT\nX-TIMESTAMP-MAP=LOCAL:00:00:00.000,MPEGTS:91000'),
+   full.replace('zh-Hant','zh-Hans'),full.replace('00:01:02.400','00:01:02.402'), syntheticFull('en')]){
+   const p=player(app);p.run(...series('zh-Hant',0));p.run(...series('zh-Hant',1));
+   assert.equal(p.run(b),b);assert.equal(JSON.parse(p.db[key]).window,false);
+   assert.doesNotMatch(p.db.ac4,/KEEP/);
+  }
+ });
+}
+test('declared media skips body getter and still expires the cache',()=>{
+ const p=player();p.run(...series('en',0));
+ for(const mime of ['video/mp4','audio/aac','application/mp4','image/png','multipart/byteranges']){
+  let count=0,touched=false;
+  vm.runInNewContext(script,{$request:{url},$response:{status:206,headers:{'Content-Type':mime},get body(){touched=true;throw Error()}},
+   Date:{now:()=>630000},$persistentStore:{read:k=>p.db[k],write:(v,k)=>(p.db[k]=v,true)},$done:o=>{assert.equal(Object.keys(o).length,0);count++}});
+  assert.equal(touched,false);assert.equal(p.db[key],'0');assert.equal(count,1);
+ }
+});

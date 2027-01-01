@@ -1,4 +1,4 @@
-// AC Netflix iOS diagnostic R4b. Official bilingual pairing only.
+// AC Netflix iOS diagnostic R4c. Official bilingual pairing only.
 // Local 120 s cache for one track or up to two adjacent WebVTT windows. No remote lookups, titles or URLs.
 // Only fixed diagnostics, format, language and cue counts go to the local UI.
 (function(){
@@ -530,9 +530,7 @@ function byteCount(body){
  }
  return bytes;
 }
-function identify(input){
- const mime=header('content-type').split(';')[0].trim().toLowerCase();
- if(/^(?:video|audio|image|multipart)\//.test(mime)||mime==='application/mp4')return skip('MEDIA');
+function identify(input,mime){
  const declared=mime==='text/vtt'?'VTT':/^(?:application\/ttml\+xml|application\/dfxp\+xml)$/.test(mime)?'TT':'';
  if(typeof input!=='string'||!input.length)return declared?report('FORMAT',{fmt:declared}):skip('EMPTY');
  const head=input.slice(0,4096).replace(/^\uFEFF/,'');
@@ -589,10 +587,35 @@ function fullResult(body){
  headers['Content-Range']='bytes 0-'+(size-1)+'/'+size;
  return {headers,body};
 }
+// Preserve only an already cached representation. The extra whole response
+// must contain each pending range's entire sequence of normalized cues,
+// with no added, reordered or edited cues in its interval. Do not mix formats.
+function containsRanges(x,rows){
+ if(!rows.length||x.fmt!=='VTT'||x.n!==x.cues.length)return false;
+ for(let i=1;i<x.cues.length;i++)if(x.cues[i].a<x.cues[i-1].a)return false;
+ return rows.every(r=>{
+  if(!r.window||r.fmt!==x.fmt||r.l!==x.l||r.map!==x.map||r.cues.length!==r.n)return false;
+  const first=r.cues[0].a,last=r.cues[r.cues.length-1].a;
+  let i=0;
+  for(const c of x.cues){
+   if(c.a<first)continue;
+   if(c.a>last)break;
+   const v=r.cues[i++];
+   if(!v||c.a!==v.a||c.b!==v.b||c.t!==v.t)return false;
+  }
+  return i===r.cues.length;
+ });
+}
 function run(){
- const now=Date.now(),input=$response.body;
+ const now=Date.now();
  const code=/^(?:HTTP\/\S+\s+)?(\d{3})(?:\s|$)/i.exec(String($response.status||$response.statusCode||200));
- const candidate=code&&['200','206'].includes(code[1])?identify(input):skip('STATUS');
+ const mime=header('content-type').split(';')[0].trim().toLowerCase();
+ // Some clients lazily bridge response bodies. Do not ask for a known
+ // media body. The client itself may have buffered it before this script.
+ let input,candidate;
+ if(!code||!['200','206'].includes(code[1]))skip('STATUS');
+ else if(/^(?:video|audio|image|multipart)\//.test(mime)||mime==='application/mp4')skip('MEDIA');
+ else{input=$response.body;candidate=identify(input,mime)}
  // Expire the first track on the next matching response, even if that is media.
  // Do not parse the cached cue list for every video or audio chunk.
  let saved;
@@ -647,7 +670,12 @@ function run(){
   }
   report(reason,x,mode);
  }
- if(prev&&!!prev.window!==win)return stage('WAIT');
+ if(prev&&prev.window){
+  if(!containsRanges(x,rows))return stage('WAIT');
+  if(read(slot)!==saved)return report('RACE',x);
+  record('KEEP '+rows.length+' '+x.n);
+  return;
+ }
  if(prev&&prev.first===tag)return report('SAME',x,mode);
  if(!prev||(prev.l===1)===(x.l===1))return stage('WAIT');
  // A different target must start a fresh pair, even with an identical timeline.

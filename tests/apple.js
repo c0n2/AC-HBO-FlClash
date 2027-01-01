@@ -66,7 +66,7 @@
  const stamp=t=>new Date(t).toISOString().slice(11,23);
  for(const lang of ['zh-Hans','zh-Hant']){
   let now=400000;const db={},logs=[];
-  function run(zh,start,n){
+  function run(zh,start,n,full=false){
    const text=zh?(lang==='zh-Hans'?'这是我们的小船':'這是我們的小船'):'Here is the boat';
    let body='WEBVTT\nLanguage: '+(zh?lang:'en')+'\n\n';
    for(let i=start;i<start+n;i++){
@@ -75,12 +75,15 @@
    }
    const o=100+start*200,range='bytes '+o+'-'+(o+len(body)-1)+'/'+(zh?800000:850000);
    let out;
-   script({now:()=>now},{url:'https://demo.oca.nflxvideo.net/?o=1&v=2&e=3&t=TEST'},{status:206,body,headers:{'Content-Range':range}},
+   script({now:()=>now},{url:'https://demo.oca.nflxvideo.net/?o=1&v=2&e=3&t=TEST'},{status:full?200:206,body,headers:full?{}:{'Content-Range':range}},
     {read:k=>db[k],write:(v,k)=>(db[k]=v,true)},{log:v=>logs.push(v)},{post:()=>{}},o=>out=o);
    if(out.body&&(len(out.body)!==len(body)||out.headers['Content-Range']!==range))throw Error('range');
    return out.body;
   }
   run(true,0,180);run(true,180,180);now+=2500;
+  const cache=db['AC.NFiOS.D4.track'];
+  if(run(true,0,600,true)||db['AC.NFiOS.D4.track']!==cache||!db.ac4.includes('KEEP 2 600'))throw Error('KEEP');
+  print('PASS matching full WebVTT keeps two original windows '+lang);
   const both=run(false,90,180);
   if(!both||!logs.at(-1).includes('CROSS')||(both.match(/小船/g)||[]).length!==180)throw Error('CROSS');
   now+=14999;
