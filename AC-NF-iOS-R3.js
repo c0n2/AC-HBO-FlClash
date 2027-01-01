@@ -1,5 +1,5 @@
-// AC Netflix iOS diagnostic R3. Official bilingual pairing only.
-// Local 120 s cache for one complete track. No remote lookups, titles or URLs.
+// AC Netflix iOS diagnostic R3b. Official bilingual pairing only.
+// Local 120 s cache for one track or one validated WebVTT window. No remote lookups, titles or URLs.
 // Only fixed diagnostics, format, language and cue counts go to the local UI.
 (function(){
 'use strict';
@@ -47,7 +47,7 @@ function skip(kind){
 function report(code,x,detail){
  const info=[];
  if(x&&x.fmt)info.push(x.fmt);
- if(x&&x.n)info.push((['?','EN','ZT','ZS','ZH'][x.l]||'?')+(x.guessed?'*':''),x.n);
+ if(x&&x.n)info.push((['UN','EN','ZT','ZS','ZH'][x.l]||'UN')+(x.guessed?'*':''),x.n);
  if(detail!==undefined)info.push(detail);
  const group=code==='WAIT'||code==='OK'?code:'issue';
  try{console.log(('AC-N3 '+code+' '+info.join(' ')).trim())}catch(_){}
@@ -56,6 +56,7 @@ function report(code,x,detail){
  const msg={
   WAIT:x&&x.l===1?'已收到英文，两分钟内切一次中文':'已收到中文，两分钟内切一次英语或英语 CC',
   OK:'已返回英上中下双字幕，请核对画面',
+  SPACE:'原分段没有足够空间，保留原字幕', EDGE:'无法确认分段边界，保留原字幕',
   SLICE:'收到疑似字幕分段，保留原内容', NOHDR:'没有完整的字节范围信息', SIZE:'范围和实际长度不一致',
   ENC:'无法确认明文编码或完整性', FORMAT:'有字幕类型标记，未识别出完整文字',
   STORE:'首轨存储或回读失败', TIME:'两轨时间范围或格式不一致', ALIGN:'两轨对齐不足，保留原字幕',
@@ -81,8 +82,8 @@ function language(v){
 }
 // Unlabelled tracks must have consistent evidence throughout a long episode.
 // Never override a declared third language. An asterisk identifies a guess.
-function infer(cues){
- if(cues.length<60)return 0;
+function infer(cues,window){
+ if(cues.length<(window?8:60))return 0;
  let latin=0,han=0,ec=0,zc=0;
  const en=new Set(),zh=new Set();
  for(const c of cues){
@@ -96,8 +97,8 @@ function infer(cues){
   if(b){zc++;b.forEach(v=>zh.add(v))}
  }
  const n=cues.length;
- if(latin>=0.78*n&&han<=0.02*n&&ec>=0.33*n&&en.size>=6)return 1;
- if(han>=0.78*n&&latin<=0.15*n&&zc>=0.33*n&&zh.size>=5)return 4;
+ if(latin>=0.78*n&&han<=0.02*n&&ec>=0.33*n&&en.size>=(window?4:6))return 1;
+ if(han>=0.78*n&&latin<=0.15*n&&zc>=0.33*n&&zh.size>=(window?4:5))return 4;
  return 0;
 }
 function attr(s,n){
@@ -152,7 +153,7 @@ function parseTTML(body){
 // Only reasonably complete long-form tracks. No title-specific constants.
 function allowed(x){
   return x&&[1,2,3,4].includes(x.l)&&Number.isInteger(x.lo)&&Number.isInteger(x.hi)&&
-    x.lo>=0&&x.hi<=14400&&x.hi-x.lo>=300&&Number.isInteger(x.n)&&x.n>=60&&x.n<=2500&&
+    x.lo>=0&&x.hi<=14400&&x.hi-x.lo>=(x.window?14:300)&&Number.isInteger(x.n)&&x.n>=(x.window?8:60)&&x.n<=2500&&
     Array.isArray(x.cues)&&x.cues.length>=x.n*0.80&&x.cues.length<=x.n;
 }
 function valid(c){
@@ -217,7 +218,7 @@ function combine(body,x,peer){
     return true;
   }
   for(const row of rows)if(row.hits.length)add(row,row.hits,false);
-  const accepted=exact.every(n=>n>=Math.min(12,Math.ceil(x.n*0.04)))&&
+  const accepted=x.window?exact.every(n=>n>=1)&&anchors>=Math.max(5,Math.ceil(x.n*0.4))&&edits.length>=x.n*0.65:exact.every(n=>n>=Math.min(12,Math.ceil(x.n*0.04)))&&
     anchors>=Math.ceil(x.n*0.22)&&edits.length>=x.n*0.60;
   // Require a unique unused peer between two adjacent, unique 1:1 anchors.
   // Compensate for their measured local lead or lag, never bridge silence.
@@ -251,7 +252,7 @@ function combine(body,x,peer){
   if(!accepted)return result;
   let out='',k=0;
   for(const [i,j,s] of edits){out+=body.slice(k,i)+s;k=j}
-  result.body=out+body.slice(k);
+  result.body=out+body.slice(k);if(x.window)result.edits=edits;
   return result;
 }
 function parseVtt(body){
@@ -284,6 +285,75 @@ function parseVtt(body){
   if(t)cues.push({a,b,t,i:start+hit[0].length,j:start+block.length,p:''});
  }
  return n?{l,n,lo:Math.floor(lo/1000),hi:Math.ceil(hi/1000),fmt:'VTT',nl,map,cues}:undefined;
+}
+// A byte range is not a full document. Keep torn edges untouched. Standalone
+// headers delimit subunits whose individual lengths must also remain constant.
+function windowVtt(input){
+ const marks=Array.from(input.matchAll(/^(?:\uFEFF)?WEBVTT(?:[ \t][^\r\n]*)?\r?$/gm),m=>m.index);
+ if(marks.length>100)return;
+ const nl=input.includes('\r\n')?'\r\n':'\n';
+ const loClip=/\r?\n[ \t]*\r?\n/.exec(input);
+ if(!loClip)return;
+ const first=marks[0]===0?0:loClip.index+loClip[0].length;
+ const last=input.lastIndexOf(nl+nl);
+ if(last<first||marks.some(i=>i&&(i<first||input.slice(i-2*nl.length,i)!==nl+nl)))return;
+ const stop=last+2*nl.length;
+ if(marks.length&&marks[marks.length-1]>=stop)return;
+ const units=[],cues=[];let n=0,lo=Infinity,hi=0,decl=0,clock=null;
+ const starts=Array.from(new Set([first,...marks,stop]));
+ for(let k=1;k<starts.length;k++){
+  const start=starts[k-1],end=starts[k],raw=input.slice(start,end);
+  const prefix=marks.includes(start)?'':'WEBVTT'+nl+nl;
+  if(prefix&&/X-TIMESTAMP-MAP|WEBVTT/.test(raw))return;
+  if(!raw.includes('-->'))continue;
+  const x=parseVtt(prefix+raw);
+  if(!x||x.l<0||x.l&&decl&&x.l!==decl||clock!==null&&clock!==x.map)return;
+  if(x.l)decl=x.l;
+  clock=x.map;
+  n+=x.n;lo=Math.min(lo,x.lo);hi=Math.max(hi,x.hi);
+  for(const c of x.cues){
+   if(cues.length&&c.a<cues[cues.length-1].a)return;
+   c.i+=start-prefix.length;c.j+=start-prefix.length;cues.push(c);
+  }
+  units.push({start,end});
+ }
+ if(!n)return;
+ return {l:decl,n,lo,hi,fmt:'VTT',nl,map:clock,cues,units,window:true};
+}
+// Never enlarge a byte range. Recover room from optional placement only,
+// retaining every timestamp, cue identifier and the untouched outer edges.
+// If the whole unit cannot fit, keep that unit intact, including its styles.
+function fitWindow(input,x,res){
+ let cursor=0,k=0,out='',count=0;
+ for(const unit of x.units){
+  const raw=input.slice(unit.start,unit.end),edits=[];
+  while(k<res.edits.length&&res.edits[k][0]<unit.end)edits.push(res.edits[k++]);
+  out+=input.slice(cursor,unit.start);cursor=unit.end;
+  if(!edits.length){out+=raw;continue}
+  let pos=unit.start,short='',normal='';
+  for(const [i,j,s] of edits){
+   if(i<pos||j>unit.end)return;
+   const before=input.slice(pos,i);
+   const compact=before.replace(/(^|\n)([0-9:.]+[ \t]+-->[ \t]+[0-9:.]+)(?:[ \t]+(?:position|align|size|line):[^ \t\r\n]+)+[ \t]*(\r?\n)$/, '$1$2$3');
+   normal+=before+s;short+=compact+s;pos=j;
+  }
+  const rest=input.slice(pos,unit.end);
+  normal+=rest;short+=rest;
+  const budget=byteCount(raw);
+  const text=byteCount(normal)<=budget?normal:short;
+  const spare=budget-byteCount(text);
+  if(spare<0||spare>200000){out+=raw;continue}
+  out+=text+'\n'.repeat(spare);count+=edits.length;
+ }
+ out+=input.slice(cursor);
+ if(count>=x.n*0.60&&byteCount(out)===byteCount(input))return {body:out,count};
+}
+function windowResult(body){
+ const headers={'Content-Range':header('content-range'),'Content-Length':String(byteCount(body)),'Cache-Control':'no-store'};
+ for(const k of Object.keys($response.headers||{})){
+  if(!/^(?:content-length|content-range|content-encoding|transfer-encoding|etag|last-modified|content-md5|content-digest|repr-digest|digest|trailer|cache-control|__proto__)$/i.test(k))headers[k]=$response.headers[k];
+ }
+ return {headers,body};
 }
 function unpack(raw,now){
  if(!raw||raw==='0'||raw.length>LIMIT)return;
@@ -333,7 +403,17 @@ function checkRange(input,meta){
  if(!m||m[3]==='*')return report('NOHDR',meta);
  const start=+m[1],end=+m[2],total=+m[3];
  if(start>end||end>=total||!total)return report('SIZE',meta);
- if(start||end+1!==total)return report('SLICE',meta,!start?'HEAD':end+1===total?'TAIL':'MID');
+ if(start||end+1!==total){
+  const pos=!start?'HEAD':end+1===total?'TAIL':'MID';
+  if(meta.fmt!=='VTT')return report('SLICE',meta,pos);
+  const length=end-start+1,cl=header('content-length'),enc=header('content-encoding').toLowerCase();
+  const detail=pos+' '+(input.match(/-->/g)||[]).length+' '+(input.match(/WEBVTT/g)||[]).length;
+  if(!input.includes('-->'))return report('SLICE',meta,detail);
+  if(enc&&enc!=='identity')return report('ENC',meta,detail);
+  if(length>1500000||cl&&(!/^\d+$/.test(cl)||+cl!==length)||byteCount(input)!==length)return report('SIZE',meta,detail);
+  meta.detail=detail;
+  return 'WINDOW';
+ }
  if(total>6000000)return report('BIG',meta);
  const cl=header('content-length'),enc=header('content-encoding').toLowerCase();
  if(cl&&(!/^\d{1,12}$/.test(cl)||+cl!==total))return report('SIZE',meta);
@@ -382,22 +462,26 @@ function run(){
  if(!ranged&&header('content-range'))return report('NOHDR',candidate);
  const mode=ranged?checkRange(input,candidate):'TEXT';
  if(!mode)return;
- if(!candidate.root)return report('FORMAT',candidate);
+ const win=mode==='WINDOW';
+ if(!candidate.root&&!win)return report('FORMAT',candidate);
  const charset=/\bcharset\s*=\s*["']?([a-z0-9_-]+)/i.exec(header('content-type'));
  const xml=/^\uFEFF?\s*<\?xml\b[^>]*?\bencoding\s*=\s*["']([^"']+)/i.exec(input.slice(0,512));
  if([charset,xml].some(m=>m&&!/^utf-?8$/i.test(m[1])))return report('ENC',candidate);
  if(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]/.test(input))return report('ENC',candidate);
- const body=input.replace(/^\uFEFF/,''),fmt=candidate.root;
+ const body=win?input:input.replace(/^\uFEFF/,''),fmt=win?'VTT':candidate.root;
  let x;
- try{x=fmt==='TT'?parseTTML(body):parseVtt(body)}catch(_){}
- if(!x)return report('PARSE',{fmt});
- if(x.n<60||x.hi-x.lo<300)return report('SHORT',x);
- if(x.l===0){x.l=infer(x.cues);x.guessed=!!x.l}
- if(x.l<=0)return report('LANG',x);
+ try{x=win?windowVtt(body):fmt==='TT'?parseTTML(body):parseVtt(body)}catch(_){}
+ if(!x)return win?report('EDGE',{fmt},candidate.detail):report('PARSE',{fmt});
+ if(x.n<(win?8:60)||x.hi-x.lo<(win?14:300))return report('SHORT',x,win?candidate.detail:undefined);
+ if(x.l===0){x.l=infer(x.cues,win);x.guessed=!!x.l}
+ if(x.l<=0)return report('LANG',{fmt},x.n+' '+mode);
+ if(win)record('WIN '+x.n+' '+x.lo+' '+x.hi+' '+x.units.length);
  if(!allowed(x))return report('PARSE',x);
  const tag=signature(input,x);
+ const original=x;
  function stage(reason){
-  const raw=JSON.stringify({at:now,until:now+TTL,first:tag,l:x.l,n:x.n,lo:x.lo,hi:x.hi,fmt:x.fmt,map:x.map,cues:x.cues.map(c=>[c.a,c.b,c.t])});
+  const x=original;
+  const raw=JSON.stringify({at:now,until:now+TTL,first:tag,window:win,l:x.l,n:x.n,lo:x.lo,hi:x.hi,fmt:x.fmt,map:x.map,cues:x.cues.map(c=>[c.a,c.b,c.t])});
   if(raw.length>LIMIT)return report('BIG',x);
   if(read(slot)!==saved)return report('RACE',x);
   let ok=false;
@@ -408,15 +492,30 @@ function run(){
   }
   report(reason,x,mode);
  }
+ if(prev&&!!prev.window!==win)return stage('WAIT');
  if(prev&&prev.first===tag)return report('SAME',x,mode);
  if(!prev||(prev.l===1)===(x.l===1))return stage('WAIT');
  // A different target must start a fresh pair, even with an identical timeline.
  if(prev.retry&&prev.retry.tag!==tag)return stage('WAIT');
- if(prev.fmt!==x.fmt||prev.map!==x.map||!compatible(x,prev))return stage('TIME');
+ if(prev.fmt!==x.fmt||prev.map!==x.map)return stage('TIME');
+ if(win){
+  // Subtitle ranges may start at different points within the same episode.
+  // Only compare complete cues in the common interval, never extrapolate.
+  const start=Math.max(x.lo,prev.lo),stop=Math.min(x.hi,prev.hi);
+  const inView=c=>c.b>start*1000&&c.a<stop*1000;
+  const selected=x.cues.filter(inView),peer=prev.cues.filter(inView);
+  if(stop-start<14||Math.min(selected.length,peer.length)<8||
+     Math.min(selected.length,peer.length)<Math.max(selected.length,peer.length)*0.60)return stage('TIME');
+  x={...x,cues:selected,n:selected.length,lo:start,hi:stop};
+  prev.cues=peer;
+ }else if(!compatible(x,prev))return stage('TIME');
  const res=combine(body,x,prev.cues);
  if(!res.body)return stage('ALIGN');
  const merged=(input.length!==body.length?'\uFEFF':'')+res.body;
- const response=ranged?fullResult(merged):{body:merged};
+ const fitted=win?fitWindow(body,x,res):null;
+ if(win&&!fitted)return report('SPACE',x,res.matched);
+ if(win)res.matched=fitted.count;
+ const response=win?windowResult(fitted.body):ranged?fullResult(merged):{body:merged};
  if(!response)return report('ENC',x);
  if(read(slot)!==saved)return report('RACE',x);
  const end=Date.now();

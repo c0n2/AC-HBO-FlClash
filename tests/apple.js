@@ -40,3 +40,23 @@
   print('PASS '+(vtt?'VTT':'TTML')+' '+(startCN?'ZH-EN':'EN-ZH')+' 800');
  }
 })();
+(function(){
+ const script=Function('$request','$response','$persistentStore','console','$notification','$done',read('AC-NF-iOS-R3.js'));
+ const make=zh=>'edge\n\n'+Array.from({length:48},(_,i)=>{
+  const stamp=s=>new Date(s).toISOString().slice(11,23);
+  return stamp(3000*i)+' --> '+stamp(3000*i+2150)+' position:50.00%,middle align:middle size:80.00% line:84.67%\n'+
+    (zh?'这就是我们的小船':'This is the boat we know')+'\n\n';
+ }).join('')+'edge';
+ const len=s=>encodeURIComponent(s).replace(/%[A-F0-9]{2}/g,'x').length;
+ const db={},logs=[];
+ function run(body){
+  let result;
+  script({url:'https://demo.oca.nflxvideo.net/?o=8&v=2&e=9&t=TEST'},{status:206,body,headers:{'Content-Range':'bytes 100-'+(99+len(body))+'/50000'}},
+    {read:k=>db[k],write:(v,k)=>(db[k]=v,true)},{log:v=>logs.push(v)},{post:()=>{}},o=>result=o.body);
+  return result;
+ }
+ const zh=make(true);
+ run(make(false));const result=run(zh);
+ if(!result||len(result)!==len(zh)||!result.includes('boat')||!result.includes('小船')||run(zh)!==result||!logs.at(-1).includes('REPLAY'))throw Error(logs.join(','));
+ print('PASS VTT byte window and repeat');
+})();

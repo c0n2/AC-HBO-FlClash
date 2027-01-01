@@ -279,3 +279,57 @@ test('bounded diagnostic history, no duplicate alerts, cannot touch earlier rele
  assert(p.db.ac3.length<750);assert(p.db.ac3.split('\n').length<=10);assert.match(p.db.ac3,/REPLAY/);
  p.tick(16000);p.run('abc');assert.doesNotMatch(JSON.stringify(p.db),/blue boat|小船|PRIVATE_FIXTURE|SYNTHETIC/);
 });
+// N3b: synthetic 206 windows, including complete cues inside a partial file.
+function windowBody(lang,offset=0,n=23,style=true,head=false){
+ const stamp=m=>new Date(m).toISOString().slice(11,23);
+ const setting=style?' position:50.00%,middle align:middle size:80.00% line:84.67%':'';
+ return (head?'WEBVTT\n\n':'cut edge\n\n')+Array.from({length:n},(_,i)=>
+   i+'\n'+stamp(offset+2400*i)+' --> '+stamp(offset+2400*i+2100)+setting+'\n'+str(lang==='en',i)+'\n\n').join('')+(head?'':'partial tail');
+}
+function bytes(s,start=600,h={}){
+ const size=Buffer.byteLength(s);
+ return part('bytes '+start+'-'+(start+size-1)+'/'+(start+size+900),{'Content-Length':String(size),'Content-Type':'text/vtt',...h});
+}
+for(const app of ['Loon','Shadowrocket'])for(const headed of [true,false])for(const first of ['en','zh']){
+ test([app,'byte-stable VTT',headed,first].join(' '),()=>{
+  const p=player(app),a=windowBody(first,300000,23,true,headed),b=windowBody(first==='en'?'zh':'en',300000,23,true,headed);
+  assert.equal(p.run(a,bytes(a)),a);assert.match(p.logs.at(-1),/WAIT VTT/);
+  const out=p.run(b,bytes(b));assert.match(p.logs.at(-1),/OK VTT/);
+  assert.equal(Buffer.byteLength(out),Buffer.byteLength(b));
+  assert.equal(p.outputs.at(-1).headers['Content-Range'],bytes(b).headers['Content-Range']);
+  if(!headed){assert(out.startsWith('cut edge\n\n'));assert(out.endsWith('partial tail'))}
+  assert.equal((out.match(/-->/g)||[]).length,23);
+  assert.equal((out.match(/blue boat/g)||[]).length,23);
+  assert.equal((out.match(/小船/g)||[]).length,23);assert(out.indexOf('blue boat')<out.indexOf('小船'));
+  p.tick(14999);assert.equal(p.run(b,bytes(b)),out);assert.match(p.logs.at(-1),/REPLAY/);
+  p.tick(1);p.run('x');assert.equal(p.db[key],'0');
+  assert.doesNotMatch(JSON.stringify(p.db),/blue boat|小船|https?:|PRIVATE_FIXTURE|cut edge/);
+ });
+}
+test('no range inflation, no truncated, misaligned or third-language text',()=>{
+ const a=windowBody('en'),b=windowBody('zh'),p=player();p.run(a,bytes(a));const keep=p.db[key];
+ for(const bad of [b.replace('小船','\uFFFD'),windowBody('zh',0,4),b.replace(/小船/g,'それ'),b.replace(/小船/g,'\0'),b.replace('00:00:02.400','bad'),b.replace('0\n','0\nWEBVTT\n')]){
+  assert.equal(p.run(bad,bytes(bad)),bad);assert.equal(p.db[key],keep);
+ }
+ for(const extra of [{'content-encoding':'gzip'},{'Content-Length':'8'},{'Content-Type':'text/vtt;charset=iso-8859-1'},{'Content-Language':'ja'}]){
+  assert.equal(p.run(b,bytes(b,600,extra)),b);assert.equal(p.db[key],keep);
+ }
+ const compact=windowBody('zh',0,23,false);
+ assert.equal(p.run(compact,bytes(compact)),compact);assert.match(p.logs.at(-1),/SPACE/);
+ const late=windowBody('zh',60000);assert.equal(p.run(late,bytes(late)),late);assert.match(p.logs.at(-1),/TIME/);
+});
+test('self-contained VTT units keep internal byte offsets and timestamp maps',()=>{
+ const p=player(),pair=l=>[0,45000].map(t=>windowBody(l,t,15,true,true).replace('WEBVTT','WEBVTT\nX-TIMESTAMP-MAP=LOCAL:00:00:00.000,MPEGTS:900000'));
+ const a=pair('en').join(''),b=pair('zh').join('');p.run(a,bytes(a));
+ const out=p.run(b,bytes(b));
+ assert.match(p.logs.at(-1),/OK VTT/);assert.match(out,/blue boat/);
+ assert.deepEqual(out.split('WEBVTT').map(s=>Buffer.byteLength(s)),b.split('WEBVTT').map(s=>Buffer.byteLength(s)));
+ const q=player();q.run(a,bytes(a));const shifted=b.replaceAll('900000','900001');assert.equal(q.run(shifted,bytes(shifted)),shifted);
+});
+test('uneven windows merge only the shared interval, preserve clocks and outer cues',()=>{
+ const a=windowBody('en',24000,23),b=windowBody('zh',0,23),p=player();
+ p.run(a,bytes(a));const out=p.run(b,bytes(b));
+ assert.match(p.logs.at(-1),/OK VTT/);assert.equal((out.match(/blue boat/g)||[]).length,13);
+ assert.equal((out.match(/小船/g)||[]).length,23);assert.equal(Buffer.byteLength(out),Buffer.byteLength(b));
+ assert(out.startsWith(b.split('00:00:24.000')[0]));
+});
