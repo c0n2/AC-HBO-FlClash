@@ -1,0 +1,10 @@
+#!name = AC N2 · Netflix 官方双字幕诊断 R2
+#!desc = 先停用 N1 和其他字幕插件。只配对官方中英字幕，首轨本机暂存两分钟，媒体分段静默放行，无机翻。
+#!author = AC Universal
+#!version = 1.0.1
+
+[Script]
+AC-N2-Netflix-Official = type=http-response, pattern=^https?:\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.oca\.nflxvideo\.net(?::(?:80|443))?\/\?o=\d+&v=\d+&e=\d+&t=\S+$, requires-body=1, max-size=1572864, script-path=https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/f9fbb74269243e8d6cce25e58d813e52064c3fc4/AC-NF-iOS-R2.js, timeout=15
+
+[MITM]
+hostname = %APPEND% *.oca.nflxvideo.net
