@@ -1,21 +1,23 @@
-# AC N4 · Netflix iOS 官方双字幕跨段测试
+# AC N4b · Netflix iOS 官方双字幕跨段测试
 
-N4 是单独的 Netflix 官方双字幕测试版，目标是英文在上、中文在下。沿用 [N3b](https://github.com/c0n2/AC-HBO-FlClash/tree/ea39acf3c1405ccd74c3ccffd9e803242f61490a) 的响应范围，只处理播放器实际请求的明文字幕。没有机翻，不主动下载另一种语言。请保留旧版，一次只启用一个字幕插件。
+N4b 是单独的 Netflix 官方双字幕测试版，目标是英文在上、中文在下。沿用 [N3b](https://github.com/c0n2/AC-HBO-FlClash/tree/ea39acf3c1405ccd74c3ccffd9e803242f61490a) 的响应范围，只处理播放器实际请求的明文字幕。没有机翻，不主动下载另一种语言。请保留旧版，一次只启用一个字幕插件。
+
+本次修订保留 [N4 初版](https://github.com/c0n2/AC-HBO-FlClash/tree/5ccb83e898d0f5623850976843e3c850060c64a0) 和 N3b。N4b 遇到缓存清理或并发写入时，最多再核对一次同语言相邻分段，不延长原来的期限。无法确认时保留原字幕。各客户端的存储没有事务保证，仍可能漏配。N4 与 N4b 共用原本的 N4 暂存位置和短码，请勿同时开启。脚本提示沿用 AC-N4，配置中的脚本名带有 N4b。
 
 ## 固定安装链接
 
 | 客户端 | 配置 | 入口 |
 | --- | --- | --- |
-| Loon | [AC-NF-Diagnostic-R4.plugin](https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/3a7beb8a250b5e11c56a6d4915d9936845ca23f3/Loon/AC-NF-Diagnostic-R4.plugin) | 插件 |
-| Shadowrocket | [AC-NF-Diagnostic-R4.srmodule](https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/3a7beb8a250b5e11c56a6d4915d9936845ca23f3/Shadowrocket/AC-NF-Diagnostic-R4.srmodule) | 模块 |
-| Stash | [AC-NF-Diagnostic-R4.stoverride](https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/3a7beb8a250b5e11c56a6d4915d9936845ca23f3/Stash/AC-NF-Diagnostic-R4.stoverride) | 覆写 |
+| Loon | [AC-NF-Diagnostic-R4.plugin](https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/6d8f74b8092b352e9d5903064e037970957781b7/Loon/AC-NF-Diagnostic-R4.plugin) | 插件 |
+| Shadowrocket | [AC-NF-Diagnostic-R4.srmodule](https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/6d8f74b8092b352e9d5903064e037970957781b7/Shadowrocket/AC-NF-Diagnostic-R4.srmodule) | 模块 |
+| Stash | [AC-NF-Diagnostic-R4.stoverride](https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/6d8f74b8092b352e9d5903064e037970957781b7/Stash/AC-NF-Diagnostic-R4.stoverride) | 覆写 |
 
 ### 试用
 
-1. 在已有脚本环境下，暂时关闭 N3b 和其他 Netflix 字幕脚本，保留配置。导入所用客户端对应的文件，单独启用 N4，确认已下载 AC-N4-Netflix-Official。无需为本次升级更换证书。
+1. 在已有脚本环境下，暂时关闭 N4 初版、N3b 和其他 Netflix 字幕脚本，保留配置。导入所用客户端对应的文件，单独启用 N4b，确认已下载 AC-N4b-Netflix-Official。无需为本次升级更换证书。
 2. 选择有官方英中双轨的长剧。先选中文，看到几句后在两分钟内切到英语 CC，在英语 CC 上继续播放。反向也可以。若播放器已缓存，切换时可能不产生新请求。
 3. 进入新分段或下一集后，如果只有一种语言，请在同一集内再切换一次另一轨。缺第二种语言时不会自行补全。两次请求时间差、播放器缓存、字幕定位样式和可用字节都可能影响效果。
-4. 回退时先停用 N4，再恢复原配置。保留 N3b 的固定入口和独立存储。遇到异常无需清除代理应用的数据。
+4. 回退时先停用 N4b，再恢复原配置。保留 N3b 的固定入口和独立存储。遇到异常无需清除代理应用的数据。
 
 ## 跨段处理的边界
 
