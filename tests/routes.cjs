@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const parse=f=>fs.readFileSync(__dirname+'/../'+f,'utf8');
-const source='https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/8cb66a2a98a888db49c4b078ca42a4675bd37bdb/AC-NF-iOS-R4.js';
+const source='https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/0f1aca73098016e649b4d8e5477c2d533834c1a4/AC-NF-iOS-R4.js';
 const code=parse('AC-NF-iOS-R4.js');
 assert.doesNotMatch(code,/\$httpClient|\$task|\$request\.headers|\bfetch\s*\(|XMLHttpRequest|translate\.google/);
 const rules=[];
@@ -10,7 +10,7 @@ for(const [name,loon] of [['Loon/AC-NF-Diagnostic-R4.plugin',true],['Shadowrocke
  assert.equal(s.split('[MITM]')[1].trim(),'hostname = '+(loon?'':'%APPEND% ')+'*.oca.nflxvideo.net');
  const body=s.split('[Script]')[1].split('[MITM]')[0].trim();
  assert(!body.includes('\n'));
- const match=loon?body.match(/^http-response (\S+) requires-body=1,/):body.match(/^AC-N4-Netflix-Official = type=http-response, pattern=(\S+), requires-body=1, max-size=1572864,/);
+ const match=loon?body.match(/^http-response (\S+) requires-body=1,/):body.match(/^AC-N4b-Netflix-Official = type=http-response, pattern=(\S+), requires-body=1, max-size=1572864,/);
  assert(match);rules.push(match[1]);const pattern=new RegExp(match[1]);
  assert.equal(body.match(/script-path=([^, ]+)/)[1],source);
  assert(body.includes('timeout=15'));

@@ -1,10 +1,10 @@
-#!name = AC N4 · Netflix 官方双字幕跨段测试 R4
+#!name = AC N4b · Netflix 官方双字幕跨段测试 R4b
 #!desc = 单独启用。首轨最多两段，各 120 秒内，配对后最多 15 秒。仅限官方轨，本机短码 ac4，无机翻。
 #!author = AC Universal
-#!version = 1.0.4
+#!version = 1.0.5
 
 [Script]
-AC-N4-Netflix-Official = type=http-response, pattern=^https?:\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.oca\.nflxvideo\.net(?::(?:80|443))?\/\?o=\d+&v=\d+&e=\d+&t=\S+$, requires-body=1, max-size=1572864, script-path=https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/8cb66a2a98a888db49c4b078ca42a4675bd37bdb/AC-NF-iOS-R4.js, timeout=15
+AC-N4b-Netflix-Official = type=http-response, pattern=^https?:\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.oca\.nflxvideo\.net(?::(?:80|443))?\/\?o=\d+&v=\d+&e=\d+&t=\S+$, requires-body=1, max-size=1572864, script-path=https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/0f1aca73098016e649b4d8e5477c2d533834c1a4/AC-NF-iOS-R4.js, timeout=15
 
 [MITM]
 hostname = %APPEND% *.oca.nflxvideo.net
