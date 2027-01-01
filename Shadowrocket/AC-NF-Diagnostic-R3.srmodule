@@ -1,0 +1,10 @@
+#!name = AC N3 · Netflix 官方双字幕重取测试 R3
+#!desc = 单独启用。配对后最多保留首轨 15 秒，累计最多 120 秒。仅限官方轨，本机短码 ac3，无机翻。
+#!author = AC Universal
+#!version = 1.0.2
+
+[Script]
+AC-N3-Netflix-Official = type=http-response, pattern=^https?:\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.oca\.nflxvideo\.net(?::(?:80|443))?\/\?o=\d+&v=\d+&e=\d+&t=\S+$, requires-body=1, max-size=1572864, script-path=https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/cb6444a1c10784468ce114a6e87fec2ef6f83532/AC-NF-iOS-R3.js, timeout=15
+
+[MITM]
+hostname = %APPEND% *.oca.nflxvideo.net
