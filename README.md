@@ -1,23 +1,29 @@
-# AC N4b · Netflix iOS 官方双字幕跨段测试
+# AC N4c · Netflix iOS 官方双字幕跨段测试
 
-N4b 是单独的 Netflix 官方双字幕测试版，目标是英文在上、中文在下。沿用 [N3b](https://github.com/c0n2/AC-HBO-FlClash/tree/ea39acf3c1405ccd74c3ccffd9e803242f61490a) 的响应范围，只处理播放器实际请求的明文字幕。没有机翻，不主动下载另一种语言。请保留旧版，一次只启用一个字幕插件。
+N4c 是单独的 Netflix 官方双字幕测试版，目标是英文在上、中文在下。沿用 [N3b](https://github.com/c0n2/AC-HBO-FlClash/tree/ea39acf3c1405ccd74c3ccffd9e803242f61490a) 的响应范围，只处理播放器实际请求的明文字幕。没有机翻，不主动下载另一种语言。请保留旧版，一次只启用一个字幕插件。
 
-本次修订保留 [N4 初版](https://github.com/c0n2/AC-HBO-FlClash/tree/5ccb83e898d0f5623850976843e3c850060c64a0) 和 N3b。N4b 遇到缓存清理或并发写入时，最多再核对一次同语言相邻分段，不延长原来的期限。无法确认时保留原字幕。各客户端的存储没有事务保证，仍可能漏配。N4 与 N4b 共用原本的 N4 暂存位置和短码，请勿同时开启。脚本提示沿用 AC-N4，配置中的脚本名带有 N4b。
+本次修订保留 [N4b](https://github.com/c0n2/AC-HBO-FlClash/tree/2baab01524e29b4454a561d17c12410c495f5959)、[N4 初版](https://github.com/c0n2/AC-HBO-FlClash/tree/5ccb83e898d0f5623850976843e3c850060c64a0) 和 N3b。N4 系列共用原暂存位置和短码。切换版本请先停用原版。通知沿用 AC-N4，配置中的脚本名带有 N4c。
+
+## N4c 解决的情况
+
+播放器可能先取分段，再返回同语言的完整 WebVTT，最后才取另一语言的分段。旧版会用整轨覆盖等待配对的分段。N4c 逐条比较同一语言的时间映射、起止时间和规范化文字。只有整轨能逐一对应所有暂存分段时，才保留原分段供另一语言的分段配对。整轨原样交给播放器，不另存副本，不延长原来的期限。若另一语言只返回整轨，仍可能需要再切一次字幕。不同格式或内容不一致时不拼接。
+
+对于明确标为音视频等媒体的响应，脚本先检查类型并跳过正文读取。代理客户端仍可能在调用脚本前缓冲数据。离线测试不能证明真机网络连接稳定，也不能确定断开原因。若出现持续缓冲，先检查代理总开关和 VPN 状态，避免反复密集快进。
 
 ## 固定安装链接
 
 | 客户端 | 配置 | 入口 |
 | --- | --- | --- |
-| Loon | [AC-NF-Diagnostic-R4.plugin](https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/6d8f74b8092b352e9d5903064e037970957781b7/Loon/AC-NF-Diagnostic-R4.plugin) | 插件 |
-| Shadowrocket | [AC-NF-Diagnostic-R4.srmodule](https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/6d8f74b8092b352e9d5903064e037970957781b7/Shadowrocket/AC-NF-Diagnostic-R4.srmodule) | 模块 |
-| Stash | [AC-NF-Diagnostic-R4.stoverride](https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/6d8f74b8092b352e9d5903064e037970957781b7/Stash/AC-NF-Diagnostic-R4.stoverride) | 覆写 |
+| Loon | [AC-NF-Diagnostic-R4.plugin](https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/aee9bbf511b7dfb907e46948814e1f1ec7a85fc5/Loon/AC-NF-Diagnostic-R4.plugin) | 插件 |
+| Shadowrocket | [AC-NF-Diagnostic-R4.srmodule](https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/aee9bbf511b7dfb907e46948814e1f1ec7a85fc5/Shadowrocket/AC-NF-Diagnostic-R4.srmodule) | 模块 |
+| Stash | [AC-NF-Diagnostic-R4.stoverride](https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/aee9bbf511b7dfb907e46948814e1f1ec7a85fc5/Stash/AC-NF-Diagnostic-R4.stoverride) | 覆写 |
 
 ### 试用
 
-1. 在已有脚本环境下，暂时关闭 N4 初版、N3b 和其他 Netflix 字幕脚本，保留配置。导入所用客户端对应的文件，单独启用 N4b，确认已下载 AC-N4b-Netflix-Official。无需为本次升级更换证书。
+1. 在已有脚本环境下，暂时关闭 N4b、N4 初版、N3b 和其他 Netflix 字幕脚本，保留配置。导入所用客户端对应的文件，单独启用 N4c，确认已下载 AC-N4c-Netflix-Official。无需为本次升级更换证书。
 2. 选择有官方英中双轨的长剧。先选中文，看到几句后在两分钟内切到英语 CC，在英语 CC 上继续播放。反向也可以。若播放器已缓存，切换时可能不产生新请求。
 3. 进入新分段或下一集后，如果只有一种语言，请在同一集内再切换一次另一轨。缺第二种语言时不会自行补全。两次请求时间差、播放器缓存、字幕定位样式和可用字节都可能影响效果。
-4. 回退时先停用 N4b，再恢复原配置。保留 N3b 的固定入口和独立存储。遇到异常无需清除代理应用的数据。
+4. 回退时先停用 N4c，再恢复原配置。保留 N3b 的固定入口和独立存储。遇到异常无需清除代理应用的数据。
 
 ## 跨段处理的边界
 
@@ -35,6 +41,7 @@ Loon 可在「配置 → 数据持久化 → 读取指定数据」输入小写 `
 | --- | --- |
 | WIN | 分段条数、起止秒数、单元数 |
 | WAIT / NEXT / SAME | 暂存首轨、保留相邻段、首轨重复 |
+| KEEP | 同语言整轨与待配分段一致，保留原分段。数字为分段数及整轨条数 |
 | OK / REPLAY | 已生成双语响应、已为重取重新生成。两个数字分别为参与对齐的目标条数和实际改写条数，实际画面需另行检查 |
 | CROSS / SPLIT | 目标段跨两个首轨段、同一首轨段收到第二个独立目标段 |
 | NEED / TIME / ALIGN | 缺少对应轨、时间或格式不符、对齐证据不够 |
