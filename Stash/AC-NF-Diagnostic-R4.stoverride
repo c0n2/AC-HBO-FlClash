@@ -1,16 +1,16 @@
-name: 'AC N4b · Netflix 官方双字幕跨段测试 R4b'
+name: 'AC N4c · Netflix 官方双字幕跨段测试 R4c'
 desc: '单独启用。首轨最多两段，各 120 秒内，配对后最多 15 秒。仅限官方轨，本机短码 ac4，无机翻。'
 http:
   mitm:
     - '*.oca.nflxvideo.net'
   script:
     - match: '^https?:\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.oca\.nflxvideo\.net(?::(?:80|443))?\/\?o=\d+&v=\d+&e=\d+&t=\S+$'
-      name: AC-N4b-Netflix-Official
+      name: AC-N4c-Netflix-Official
       type: response
       require-body: true
       timeout: 15
       max-size: 1572864
 script-providers:
-  AC-N4b-Netflix-Official:
-    url: 'https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/0f1aca73098016e649b4d8e5477c2d533834c1a4/AC-NF-iOS-R4.js'
+  AC-N4c-Netflix-Official:
+    url: 'https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/7c9ec4f5f87cd8c278437b060cddf58e82db881c/AC-NF-iOS-R4.js'
     interval: 86400
