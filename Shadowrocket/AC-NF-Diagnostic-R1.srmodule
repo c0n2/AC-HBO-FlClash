@@ -1,0 +1,10 @@
+#!name = AC N1 · Netflix 官方双字幕诊断 R1
+#!desc = 单独启用，先关闭 RC1、G3 和其他字幕插件。仅配对官方轨，首轨暂存本机，显示本地短码，无机翻。
+#!author = AC Universal
+#!version = 1.0.0
+
+[Script]
+AC-N1-Netflix-Official = type=http-response, pattern=^https?:\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.oca\.nflxvideo\.net(?::(?:80|443))?\/\?o=\d+&v=\d+&e=\d+&t=\S+$, requires-body=1, max-size=1572864, script-path=https://raw.githubusercontent.com/c0n2/AC-HBO-FlClash/7ffc1bbbde0c6d8718adb6fb4f9cf5ce166fde4e/AC-NF-iOS-R1.js, timeout=15
+
+[MITM]
+hostname = %APPEND% *.oca.nflxvideo.net
