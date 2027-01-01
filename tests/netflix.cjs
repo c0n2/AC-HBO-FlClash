@@ -1,9 +1,9 @@
 'use strict';
 // Synthetic data only. All possible network callbacks are traps.
 const assert=require('node:assert/strict'),test=require('node:test'),fs=require('node:fs'),vm=require('node:vm');
-const script=fs.readFileSync(__dirname+'/../AC-NF-iOS-R1.js','utf8');
+const script=fs.readFileSync(__dirname+'/../AC-NF-iOS-R2.js','utf8');
 const url='https://mock.edge.oca.nflxvideo.net/?o=1&v=2&e=3&t=PRIVATE_FIXTURE';
-const ns='AC.NFiOS.D1.',key=ns+'track';
+const ns='AC.NFiOS.D2.',key=ns+'track';
 const str=(en,i)=>en?'This is the blue boat and we can see it '+i:'这是我们的蓝色小船，在这里 '+i;
 function tt(l,n=105,step=4400){
  return '<tt xml:lang="'+l+'"><body><div>'+Array.from({length:n},(_,i)=>
@@ -15,7 +15,7 @@ function vtt(l,n=105,nl='\r\n',header=true){
  ...Array.from({length:n},(_,i)=>i+nl+stamp(4400*i)+' --> '+stamp(4400*i+2100)+' align:start'+nl+'<i>'+str(l==='en',i)+'</i>')].join(nl+nl)+nl;
 }
 function player(app='Loon',limits={}){
- const db={},notices=[],logs=[];let network=0,now=500000;
+ const db={},notices=[],logs=[],outputs=[];let network=0,now=500000;
  const stop=()=>{network++;throw Error('no network')};
  const run=(body,opt={})=>{
   const outs=[];
@@ -24,16 +24,16 @@ function player(app='Loon',limits={}){
    $response:{body,headers:opt.headers??{},[app==='Loon'?'status':'statusCode']:opt.status??200},
    Date:{now:()=>now},$persistentStore:{
     read:k=>db[k]??null,
-    write:(v,k)=>{if(limits.fail&&k===key)return false;if(limits.truncate&&k===key&&v.length>4)v=v.slice(0,22);db[k]=v;return true}},
+    write:(v,k)=>{if(limits.noWrite)return false;if(limits.fail&&k===key)return false;if(limits.truncate&&k===key&&v.length>4)v=v.slice(0,22);db[k]=v;return true}},
    $httpClient:{get:stop,post:stop},fetch:stop,$task:{fetch:stop},
    $notification:{post:(...a)=>{if(limits.deny)throw Error('denied');notices.push(a.join(' '))}},
    console:{log:m=>logs.push(m)},$done:o=>outs.push(o)
   },{timeout:1700});
   assert.equal(outs.length,1);assert.equal(network,0);
   assert.doesNotMatch(JSON.stringify([notices,logs]),/PRIVATE_FIXTURE|SYNTHETIC_ONLY|nflxvideo|blue boat|小船|Apple|https?:\/\//i);
-  return outs[0].body??body;
+  outputs.push(outs[0]);return outs[0].body??body;
  };
- return {db,run,notices,logs,tick:ms=>now+=ms};
+ return {db,run,notices,logs,outputs,tick:ms=>now+=ms};
 }
 const e=tt('en'),z=tt('zh-Hant');
 for(const app of ['Loon','Shadowrocket']){
@@ -117,7 +117,7 @@ test('reject incomplete ranges even if their text looks like a complete document
  const p=player();p.run(z);
  for(const range of ['bytes 1-10/11','bytes 0-0/1','bytes 0-200/*']) {
   assert.equal(p.run(e,{status:206,headers:{'content-range':range}}),e);
-  assert.match(p.logs.at(-1),/PART/);
+  assert.match(p.logs.at(-1),/SLICE TT TAIL|SIZE TT|NOHDR TT/);
  }
  assert.match(p.run(e),/<br\/>/);
 });
@@ -128,12 +128,101 @@ test('preserve TTML namespaces, ticks, line breaks and byte order mark',()=>{
 });
 test('unknown format, empty content and missing track labels have distinct codes',()=>{
  const p=player();
- for(const [body,code] of [['','EMPTY'],['#EXTM3U','FORMAT'],[vtt('es'),'LANG'],[tt('en',8),'SHORT'],[tt('en').replace('2100ms','bad'),'PARSE']]){
-  assert.equal(p.run(body),body);assert(p.logs.at(-1).startsWith('AC-N1 '+code));
+ for(const [body,code] of [['','SKIP EMPTY'],['#EXTM3U','SKIP OTHER'],[vtt('es'),'LANG'],[tt('en',8),'SHORT'],[tt('en').replace('2100ms','bad'),'PARSE']]){
+  assert.equal(p.run(body),body);assert(p.logs.at(-1).startsWith('AC-N2 '+code));
  }
  assert.equal(p.db[key],undefined);
 });
 test('late stale track is retired even on a partial response',()=>{
  const p=player();p.run(e);p.tick(120001);
  p.run(z,{status:206});assert.equal(p.db[key],'0');
+});
+
+const span=(n,more={})=>({status:206,headers:{'cOntent-rAnge':'bytes 0-'+(n-1)+'/'+n,'content-LENGTH':String(n),...more}});
+const part=(s,more={})=>({status:206,headers:{'Content-Range':s,...more}});
+for(const app of ['Loon','Shadowrocket']){
+ test(app+' 60 non-subtitle partials never cause a banner, rewrite or lost first track',()=>{
+  const p=player(app);p.run(e);const first=p.db[key];
+  const media=[['abcd','video/mp4'],['WEBVTT','audio/mp4'],['\0\0\0\x18moof','application/octet-stream'],
+   ['binary\0\0','',''],['',''],['abcdef','application/octet-stream'],['abcd','image/png'],['--abc','multipart/byteranges'],[new Uint8Array([0,2]),'']];
+  for(let i=0;i<60;i++){
+   const [body,type]=media[i%media.length];
+   p.run(body,part('bytes 0-3/80000',{'Content-Type':type}));
+   assert.equal(Object.keys(p.outputs.at(-1)).length,0);p.tick(1000)
+  }
+  assert.equal(p.notices.length,1);assert.equal(p.db[key],first);
+  assert(p.logs.length<=6);assert.doesNotMatch(p.logs.join(' '),/PART|SLICE/);
+  assert.match(p.run(z),/<br\/>/);assert.match(p.notices.at(-1),/OK/);
+ });
+ test(app+' genuine slices have a location, cannot be spliced and share one warning',()=>{
+  const p=player(app);p.run(e);const keep=p.db[key];
+  const n=Buffer.byteLength(z),l=z.indexOf('<p '),r=z.indexOf('</p>')+4;
+  const m=Buffer.byteLength(z.slice(0,l)),end=Buffer.byteLength(z.slice(0,r));
+  for(const [raw,range,pos] of [[z.slice(0,l),'0-'+(m-1),'HEAD'],[z.slice(l,r),m+'-'+(end-1),'MID'],[z.slice(l),m+'-'+(n-1),'TAIL']]){
+   p.tick(13000);assert.equal(p.run(raw,part('bytes '+range+'/'+n)),raw);
+   assert.equal(p.logs.at(-1),'AC-N2 SLICE TT '+pos);
+   assert.equal(p.db[key],keep);assert.equal(Object.keys(p.outputs.at(-1)).length,0)
+  }
+  p.run(vtt('en'),{status:206});
+  assert.match(p.logs.at(-1),/NOHDR VTT/);
+  assert.equal(p.notices.length,2);assert.match(p.run(z),/<br\/>/);assert.match(p.notices.at(-1),/OK/);
+ });
+ test(app+' decoded whole gzip TTML and full UTF-8 range with corrected length, BOM and emoji',()=>{
+  const p=player(app),gzip=require('node:zlib').gzipSync;
+  const a=e.replace('boat','boat 🚤'),b='\uFEFF'+z;
+  p.run(a,span(gzip(a).length,{'Content-Encoding':'gzip','Content-Type':'application/ttml+xml'}));
+  assert.match(p.logs.at(-1),/WAIT TT EN 105 DECODED/);
+  const n=Buffer.byteLength(b),o=span(n,{'ETag':'DUMMY','Last-Modified':'STALE','Content-Type':'application/ttml+xml','Content-Encoding':'identity','Transfer-Encoding':'chunked'});
+  o.headers['cOntent-rAnge']='Bytes 0 - '+(n-1)+' / '+n;
+  const result=p.run(b,o),h=p.outputs.at(-1).headers,size=Buffer.byteLength(result);
+  assert.match(result,/🚤/);assert(result.startsWith('\uFEFF'));assert.equal((result.match(/<br\/>/g)||[]).length,105);
+  assert.equal(h['Content-Range'],'bytes 0-'+(size-1)+'/'+size);assert.equal(h['Content-Length'],String(size));
+  assert.deepEqual(Object.keys(h).sort(),['Content-Length','Content-Range','Content-Type']);
+  assert.equal(p.db[key],'0');assert.match(p.logs.at(-1),/OK TT ZT 105 105 FULL/);
+ });
+ test(app+' full decoded WebVTT returns uncompressed text with current byte range',()=>{
+  const p=player(app),a=vtt('en'),b=vtt('zh'),n=require('node:zlib').brotliCompressSync(b).length;
+  p.run(a,span(Buffer.byteLength(a)));const out=p.run(b,span(n,{'Content-Encoding':'br','Content-Type':'text/vtt'}));
+  assert.match(out,/blue boat/);assert.match(out,/小船/);
+  const h=p.outputs.at(-1).headers;assert(!('Content-Encoding' in h));assert.equal(h['Content-Length'],String(Buffer.byteLength(out)));
+  assert.match(p.logs.at(-1),/OK VTT ZH 105 105 DECODED/);
+ });
+}
+test('no trust in missing, invalid or conflicting bounds, corrupted text, or unsupported encoding',()=>{
+ const p=player(),n=Buffer.byteLength(z);p.run(e);const first=p.db[key];
+ for(const [opts,reason,body=z] of [[part('bytes 0-5/*'),'NOHDR'],[part('bytes 9-5/20'),'SIZE'],[part('bytes 0-19/19'),'SIZE'],
+ [part('bytes 0-999/1000',{'content-encoding':'gzip'}),'ENC'],[span(n+3,{'content-type':'application/ttml+xml'}),'SIZE'],
+ [span(n,{'content-LENGTH':'1'}),'SIZE'],[span(n,{'content-encoding':'xyz'}),'ENC'],[span(n,{'content-encoding':'br'}),'ENC',z.slice(0,-5)],
+ [span(n),'ENC',z.replace('小','\uFFFD')],[{...part('bytes 1-20/30'),status:200},'NOHDR'],[span(n,{'Content-Type':'text/vtt'}),'FORMAT']]){
+  assert.equal(p.run(body,opts),body);assert.equal(p.db[key],first);assert(p.logs.at(-1).startsWith('AC-N2 '+reason+' '),p.logs.at(-1));
+  assert.deepEqual(Object.keys(p.outputs.at(-1)),[]);
+ }
+ assert.equal(p.notices.length,2);
+});
+test('alerts for changing track sizes and alternating problems are bounded even across 120s expiry',()=>{
+ const p=player();
+ for(let i=0;i<10;i++){
+  p.run(tt('en',100+i));p.run(z,part('bytes 0-10/22'));p.run(vtt('zh'),{status:206});p.tick(28000);
+ }
+ assert.equal(p.notices.length,2);p.tick(20001);p.run(tt('en',123));assert.equal(p.notices.length,3);
+ p.run('abcd',part('bytes 2-5/8',{'content-type':'text/vtt'}));assert.equal(p.notices.length,4);
+ p.tick(120001);p.run('abc',part('bytes 2-4/9',{'content-type':'audio/mp4'}));assert.equal(p.db[key],'0');
+});
+test('no notification loop with unwritable storage',()=>{
+ const p=player('Loon',{noWrite:true});
+ for(let i=0;i<15;i++){p.run(z,{status:206});p.run(e)}
+ assert.equal(p.notices.length,0);assert.match(p.logs.at(-1),/STORE/);assert.deepEqual(p.db,{});
+});
+test('reject incomplete XML, nested documents and non-UTF-8 declarations',()=>{
+ const p=player();p.run(e);const first=p.db[key];
+ for(const bad of [z.replace('</body>',''),z.replace('</tt>','</x:tt>'),z+z,vtt('zh')+vtt('zh'),'<?xml version="1.0" encoding="UTF-16"?>'+z]){
+  p.run(bad,span(Buffer.byteLength(bad)));assert.equal(p.db[key],first);assert.deepEqual(Object.keys(p.outputs.at(-1)),[]);
+  assert.match(p.logs.at(-1),/PARSE|ENC/);
+ }
+ p.run(z,span(Buffer.byteLength(z),{'Content-Type':'application/ttml+xml; charset=utf-16'}));assert.match(p.logs.at(-1),/ENC/);
+ assert.match(p.run(z,span(Buffer.byteLength(z),{'Content-Type':'application/ttml+xml; charset="utf-8"'})),/<br\/>/);
+});
+test('at precisely 120 seconds the first track expires, and no N1 state is consumed',()=>{
+ const p=player();p.db['AC.NFiOS.D1.track']='OLD';p.run(e);p.tick(120000);
+ assert.equal(p.run(z),z);assert.match(p.logs.at(-1),/WAIT TT ZT/);assert.equal(p.db['AC.NFiOS.D1.track'],'OLD');
 });

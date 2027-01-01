@@ -1,6 +1,6 @@
 // Apple JavaScriptCore command-line replay. Purely synthetic, no networking.
 (function(){
- const code=read('AC-NF-iOS-R1.js');
+ const code=read('AC-NF-iOS-R2.js');
  function check(test,label){if(!test)throw Error(label)}
  const format=(ch,vtt,short=false)=>{
   let out=vtt?'WEBVTT\nLanguage: '+(ch?'zh':'en')+'\n\n':'<tt xml:lang="'+(ch?'zh':'en')+'"><body><div>';
@@ -15,16 +15,20 @@
   const db={},logs=[],n=[];
   const store={read:k=>db[k]??null,write:(v,k)=>(db[k]=v,true)};
   const fun=Function('$request','$response','$persistentStore','console','$notification','$done',code);
-  function run(body,status){
+  function run(body,status,headers){
    const out=[];
-   fun({url:'https://demo.oca.nflxvideo.net/?o=8&v=2&e=9&t=TEST'}, {statusCode:status||200,body},
+   fun({url:'https://demo.oca.nflxvideo.net/?o=8&v=2&e=9&t=TEST'}, {statusCode:status||200,body,headers},
     store,{log:v=>logs.push(v)},{post:(a,b,c)=>n.push([a,b,c])},o=>out.push(o.body));
    check(out.length===1,'callback');return out[0];
   }
   check(!run(format(startCN,vtt)),'first');
   check(!run(format(!startCN,vtt,true)),'short');
   check(!run('',206),'partial');
-  const result=run(format(!startCN,vtt));
+  for(let i=0;i<15;i++)check(!run('abcd',206,{'Content-Type':'video/mp4','Content-Range':'bytes 0-3/999'}),'media');
+  const raw=format(!startCN,vtt);
+  const bytes=encodeURIComponent(raw).replace(/%[A-F0-9]{2}/g,'x').length;
+  const result=run(raw,206,{'Content-Range':'bytes 0-'+(bytes-1)+'/'+bytes});
+  check(n.length===3,'bounded notifications');
   check(result&&(result.match(/小船/g)||[]).length===800&&result.indexOf('boat')<result.indexOf('小船'),'pair');
   check(!/小船|boat|nflxvideo|TEST/.test(JSON.stringify([n,logs,db])),'privacy');
   check(n[0][0].includes('WAIT')&&n.at(-1)[0].includes('OK'),'status');

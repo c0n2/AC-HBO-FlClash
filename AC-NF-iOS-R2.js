@@ -1,37 +1,44 @@
-// AC Netflix iOS diagnostic R1. Official bilingual pairing only.
+// AC Netflix iOS diagnostic R2. Official bilingual pairing only.
 // Local 120 s cache for one complete track. No remote lookups, titles or URLs.
-// Only the result code, format, language and cue counts go to the local UI.
+// Only fixed diagnostics, format, language and cue counts go to the local UI.
 (function(){
 'use strict';
 const route=/^https?:\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.oca\.nflxvideo\.net(?::(?:80|443))?\/\?o=\d+&v=\d+&e=\d+&t=[^\s#]+$/;
-const ns='AC.NFiOS.D1.',slot=ns+'track',notice=ns+'notice';
+const ns='AC.NFiOS.D2.',slot=ns+'track',notice=ns+'notice';
 const TTL=120000,MAX_MS=18000,LIMIT=160000;
 const read=k=>$persistentStore.read(k)||'';
 const put=(k,v)=>$persistentStore.write(v,k)!==false&&read(k)===v;
-function report(code,x,detail){
- const lang=['?','EN','ZT','ZS','ZH'][x&&x.l]||'?';
- const info=x?[x.fmt||'?',lang+(x.guessed?'*':''),x.n||0]:[];
- if(detail!==undefined)info.push(detail);
- const short=code+' '+info.join(' ');
- try{console.log('AC-N1 '+short.trim())}catch(_){}
+// A changing format, count, language or slice position cannot restart a timer.
+// With no reliable persistence, skip banners entirely rather than flood iOS.
+function permit(group){
  try{
-  const now=Date.now();
-  let prev={};try{prev=JSON.parse(read(notice))||{}}catch(_){}
-  const dt=now-prev.at;
-  if(dt>=0&&dt<12000&&prev.id===short)return;
-  if(dt>=0&&dt<6000&&!['OK','WAIT','STORE','TIME','ALIGN'].includes(code))return;
-  try{put(notice,JSON.stringify({at:now,id:short}))}catch(_){}
-  const msg={
-   WAIT: x&&x.l===1?'已收到英文，请切简中或繁中':'已收到中文，请切英语或英语 CC',
-   OK:'已返回英上中下双字幕，请核对画面',
-   STORE:'首轨存储或回读失败', TIME:'两轨时间范围或格式不一致', ALIGN:'两轨对齐不足，保留原字幕',
-   LANG:'无法确认英文或中文', SHORT:'轨道太短或分段，已保留原字幕', PART:'仅收到部分内容',
-   EMPTY:'响应为空或无法按文字读取', FORMAT:'未识别为整轨 TTML 或 WebVTT',
-   PARSE:'时间码或文件结构不支持', BIG:'字幕超过本地处理上限', STATUS:'响应状态暂不支持',
-   RACE:'字幕请求重叠，请等首轨显示后再切换', ERROR:'未能处理，已保留原字幕'
-  };
-  $notification.post('AC-N1 '+code,info.join(' '),msg[code]||'已保留原字幕');
- }catch(_){}
+  const now=Date.now(),key=notice+'.'+group,at=read(key);
+  if(at&&now-Number(at)>=0&&now-Number(at)<300000)return false;
+  return put(key,String(now));
+ }catch(_){return false}
+}
+function skip(kind){
+ if(permit('skip.'+kind))try{console.log('AC-N2 SKIP '+kind)}catch(_){}
+}
+function report(code,x,detail){
+ const info=[];
+ if(x&&x.fmt)info.push(x.fmt);
+ if(x&&x.n)info.push((['?','EN','ZT','ZS','ZH'][x.l]||'?')+(x.guessed?'*':''),x.n);
+ if(detail!==undefined)info.push(detail);
+ const group=code==='WAIT'||code==='OK'?code:'issue';
+ try{console.log(('AC-N2 '+code+' '+info.join(' ')).trim())}catch(_){}
+ if(!permit(group))return;
+ const msg={
+  WAIT:x&&x.l===1?'已收到英文，两分钟内切一次中文':'已收到中文，两分钟内切一次英语或英语 CC',
+  OK:'已返回英上中下双字幕，请核对画面',
+  SLICE:'收到疑似字幕分段，保留原内容', NOHDR:'没有完整的字节范围信息', SIZE:'范围和实际长度不一致',
+  ENC:'无法确认明文编码或完整性', FORMAT:'有字幕类型标记，未识别出完整文字',
+  STORE:'首轨存储或回读失败', TIME:'两轨时间范围或格式不一致', ALIGN:'两轨对齐不足，保留原字幕',
+  LANG:'无法确认英文或中文', SHORT:'轨道太短或分段，已保留原字幕',
+  PARSE:'时间码或文件结构不支持', BIG:'字幕超过本地处理上限',
+  RACE:'字幕请求重叠，请等首轨显示后再切换', ERROR:'未能处理，已保留原字幕'
+ };
+ try{$notification.post('AC-N2 '+code,info.join(' '),msg[code]||'已保留原字幕')}catch(_){}
 }
 function header(name){
  const hs=$response.headers||{};
@@ -91,7 +98,10 @@ function plain(s){
 function parseTTML(body){
   if(typeof body!=='string'||body.length>1500000||!body.length||/<!DOCTYPE|<!ENTITY|<!\[CDATA\[|<!--/i.test(body))return;
   const tt=/^\s*(?:<\?xml[^>]*\?>\s*)?<((?:\w+:)?)tt(?:\s([^<>]{0,3900}))?>/.exec(body.slice(0,4096));
-  if(!tt||!/<\/(?:\w+:)?tt>\s*$/.test(body)||/<(?:\w+:)?(?:body|div)\b[^<>]*\s(?:begin|end|dur|timeContainer)\s*=/.test(body))return;
+  if(!tt||/<(?:\w+:)?(?:body|div)\b[^<>]*\s(?:begin|end|dur|timeContainer)\s*=/.test(body))return;
+  const endTag=/<\/((?:\w+:)?)tt>\s*$/.exec(body);
+  if(!endTag||endTag[1]!==tt[1]||(body.match(/<(?:\w+:)?tt(?:\s|>)/g)||[]).length!==1)return;
+  if((body.match(/<(?:\w+:)?body(?:\s|>)/g)||[]).length!==1||!/<\/(?:\w+:)?body\s*>/.test(body))return;
   const primary=attr(tt[2]||'','lang');
   const nested=/<(?:\w+:)?body\b([^<>]{0,1600})>/.exec(body);
   const l=language(primary||(nested&&attr(nested[1],'lang'))||header('content-language'));
@@ -220,6 +230,7 @@ function combine(body,x,peer){
   return result;
 }
 function parseVtt(body){
+ if(/\n\ufeff?WEBVTT(?:\s|$)/.test(body))return;
  const nl=body.includes('\r\n')?'\r\n':'\n';
  const head=body.slice(0,4096).split(/\r?\n[ \t]*\r?\n/)[0];
  const m=/^Language:[ \t]*([a-z0-9_-]+)[ \t]*\r?$/im.exec(head);
@@ -254,37 +265,97 @@ function unpack(raw,now){
  try{
   const data=JSON.parse(raw);
   if(!data||!['VTT','TT'].includes(data.fmt)||!Array.isArray(data.cues)||data.cues.length>2500)return;
-  if(!Number.isSafeInteger(data.at)||now<data.at||now-data.at>TTL)return;
+  if(!Number.isSafeInteger(data.at)||now<data.at||now-data.at>=TTL)return;
   data.cues=data.cues.map(c=>({a:c[0],b:c[1],t:c[2]}));
   if(allowed(data)&&data.cues.every(c=>valid(c)&&c.a>=data.lo*1000&&c.b<=data.hi*1000))return data;
  }catch(_){}
 }
-function full206(body){
- const m=/^bytes\s+0-(\d+)\/(\d+)$/i.exec(header('content-range'));
- if(!m||+m[1]+1!==+m[2]||+m[2]>6000000||header('content-encoding')&&!/^identity$/i.test(header('content-encoding')))return false;
+function byteCount(body){
  let bytes=0;
- for(const c of body){const cp=c.codePointAt(0);bytes+=cp<128?1:cp<2048?2:cp<65536?3:4}
- return bytes===+m[2];
+ for(const c of body){
+  const cp=c.codePointAt(0);
+  if((cp>=0xd800&&cp<=0xdfff)||cp===0xfffd)return -1;
+  bytes+=cp<128?1:cp<2048?2:cp<65536?3:4;
+ }
+ return bytes;
+}
+function identify(input){
+ const mime=header('content-type').split(';')[0].trim().toLowerCase();
+ if(/^(?:video|audio|image|multipart)\//.test(mime)||mime==='application/mp4')return skip('MEDIA');
+ const declared=mime==='text/vtt'?'VTT':/^(?:application\/ttml\+xml|application\/dfxp\+xml)$/.test(mime)?'TT':'';
+ if(typeof input!=='string'||!input.length)return declared?report('FORMAT',{fmt:declared}):skip('EMPTY');
+ const head=input.slice(0,4096).replace(/^\uFEFF/,'');
+ if(/^[\s\S]{4}(?:ftyp|moov|moof|mdat|styp|sidx|free|mfra)/.test(head)&&!/^\s*</.test(head))return skip('MEDIA');
+ const root=/^WEBVTT(?:\s|$)/.test(head)?'VTT':/^\s*(?:<\?xml[^>]*\?>\s*)?<(?:(?:\w+):)?tt(?:\s|>)/.test(head)?'TT':'';
+ if(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]/.test(head))return root||declared?report('ENC',{fmt:root||declared}):skip('DATA');
+ if(root&&declared&&root!==declared)return report('FORMAT',{fmt:declared});
+ // Mid-file cues identify possible fragments for diagnostics only.
+ const hint=root||declared||(/<(?:\w+:)?p\s[^<>]{0,600}\bbegin\s*=\s*["']\d/.test(head)?'TT':
+    /\d{2}:\d{2}\.\d{3}[ \t]+-->[ \t]+(?:\d{2}:)?\d{2}:\d{2}\.\d{3}/.test(head)?'VTT':'');
+ if(!hint)return skip('OTHER');
+ return {fmt:hint,root};
+}
+// Never fill in missing ranges. A full range covers every byte of one representation.
+function checkRange(input,meta){
+ const h=header('content-range'),m=/^bytes[ \t]+(\d{1,12})[ \t]*-[ \t]*(\d{1,12})[ \t]*\/[ \t]*(\d{1,12}|\*)$/i.exec(h);
+ if(!m||m[3]==='*')return report('NOHDR',meta);
+ const start=+m[1],end=+m[2],total=+m[3];
+ if(start>end||end>=total||!total)return report('SIZE',meta);
+ if(start||end+1!==total)return report('SLICE',meta,!start?'HEAD':end+1===total?'TAIL':'MID');
+ if(total>6000000)return report('BIG',meta);
+ const cl=header('content-length'),enc=header('content-encoding').toLowerCase();
+ if(cl&&(!/^\d{1,12}$/.test(cl)||+cl!==total))return report('SIZE',meta);
+ const actual=byteCount(input);
+ if(actual<0)return report('ENC',meta);
+ if(enc&&enc!=='identity'){
+  // A proxy may expose decoded text while retaining the compressed wire headers.
+  // Require independent length confirmation, a document signature and a clear ending.
+  const closed=meta.root==='TT'?/<\/(?:\w+:)?tt>\s*$/.test(input):meta.root==='VTT'&&/\n$/.test(input);
+  if(!/^(?:gzip|br|deflate)$/.test(enc)||!cl||!closed)return report('ENC',meta);
+  return 'DECODED';
+ }
+ if(actual===total)return 'FULL';
+ return report('SIZE',meta);
+}
+function fullResult(body){
+ const headers={},size=byteCount(body);
+ if(size<1)return;
+ const replace=/^(?:content-length|content-range|content-encoding|transfer-encoding|etag|last-modified|content-md5|content-digest|repr-digest|digest|trailer)$/i;
+ for(const k of Object.keys($response.headers||{})){
+  if(!replace.test(k)&&k.toLowerCase()!=='__proto__')headers[k]=$response.headers[k];
+ }
+ headers['Content-Length']=String(size);
+ headers['Content-Range']='bytes 0-'+(size-1)+'/'+size;
+ return {headers,body};
 }
 function run(){
  const now=Date.now(),input=$response.body;
- // Only expire stale data here. An irrelevant response must not consume a valid first track.
+ const code=/^(?:HTTP\/\S+\s+)?(\d{3})(?:\s|$)/i.exec(String($response.status||$response.statusCode||200));
+ const candidate=code&&['200','206'].includes(code[1])?identify(input):skip('STATUS');
+ // Expire the first track on the next matching response, even if that is media.
+ // Do not parse the cached cue list for every video or audio chunk.
  let saved;
- try{saved=read(slot)}catch(_){return report('STORE')}
+ try{saved=read(slot)}catch(_){if(candidate)return report('STORE');return}
+ const stamp=saved&&/^\{"at":(\d{1,16}),/.exec(saved.slice(0,32));
+ if(!candidate&&(!saved||saved==='0'||(stamp&&now>=+stamp[1]&&now-Number(stamp[1])<TTL)))return;
  const prev=unpack(saved,now);
  if(!prev&&saved&&saved!=='0'){
-  if(read(slot)!==saved)return report('RACE');
-  if(!put(slot,'0'))return report('STORE');
+  if(read(slot)!==saved)return candidate?report('RACE'):undefined;
+  if(!put(slot,'0'))return candidate?report('STORE'):undefined;
   saved='0';
  }
- const code=/^(?:HTTP\/\S+\s+)?(\d{3})(?:\s|$)/i.exec(String($response.status||$response.statusCode||200));
- if(!code||!['200','206'].includes(code[1]))return report('STATUS',null,code?+code[1]:0);
- if(typeof input!=='string'||!input.length)return report('EMPTY');
- if(input.length>1500000)return report('BIG');
- if(code[1]==='206'&&!full206(input))return report('PART');
- const body=input.replace(/^\uFEFF/,'');
- const fmt=/^WEBVTT(?:\s|$)/.test(body)?'VTT':/^\s*(?:<\?xml[^>]*\?>\s*)?<(?:(?:\w+):)?tt(?:\s|>)/.test(body.slice(0,4096))?'TT':'';
- if(!fmt)return report('FORMAT');
+ if(!candidate)return;
+ if(input.length>1500000)return report('BIG',candidate);
+ const ranged=code[1]==='206';
+ if(!ranged&&header('content-range'))return report('NOHDR',candidate);
+ const mode=ranged?checkRange(input,candidate):'TEXT';
+ if(!mode)return;
+ if(!candidate.root)return report('FORMAT',candidate);
+ const charset=/\bcharset\s*=\s*["']?([a-z0-9_-]+)/i.exec(header('content-type'));
+ const xml=/^\uFEFF?\s*<\?xml\b[^>]*?\bencoding\s*=\s*["']([^"']+)/i.exec(input.slice(0,512));
+ if([charset,xml].some(m=>m&&!/^utf-?8$/i.test(m[1])))return report('ENC',candidate);
+ if(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]/.test(input))return report('ENC',candidate);
+ const body=input.replace(/^\uFEFF/,''),fmt=candidate.root;
  let x;
  try{x=fmt==='TT'?parseTTML(body):parseVtt(body)}catch(_){}
  if(!x)return report('PARSE',{fmt});
@@ -293,7 +364,7 @@ function run(){
  if(x.l<=0)return report('LANG',x);
  if(!allowed(x))return report('PARSE',x);
  function stage(reason){
-  const raw=JSON.stringify({l:x.l,n:x.n,lo:x.lo,hi:x.hi,fmt:x.fmt,map:x.map,at:now,cues:x.cues.map(c=>[c.a,c.b,c.t])});
+  const raw=JSON.stringify({at:now,l:x.l,n:x.n,lo:x.lo,hi:x.hi,fmt:x.fmt,map:x.map,cues:x.cues.map(c=>[c.a,c.b,c.t])});
   if(raw.length>LIMIT)return report('BIG',x);
   if(read(slot)!==saved)return report('RACE',x);
   let ok=false;
@@ -302,16 +373,19 @@ function run(){
    try{const onDisk=read(slot);if(onDisk&&raw.startsWith(onDisk))put(slot,'0')}catch(_){}
    return report('STORE',x);
   }
-  report(reason,x);
+  report(reason,x,mode);
  }
  if(!prev||(prev.l===1)===(x.l===1))return stage('WAIT');
  if(prev.fmt!==x.fmt||prev.map!==x.map||!compatible(x,prev))return stage('TIME');
  const res=combine(body,x,prev.cues);
  if(!res.body)return stage('ALIGN');
+ const merged=(input.length!==body.length?'\uFEFF':'')+res.body;
+ const response=ranged?fullResult(merged):{body:merged};
+ if(!response)return report('ENC',x);
  if(read(slot)!==saved)return report('RACE',x);
  if(!put(slot,'0'))return report('STORE',x);
- report('OK',x,res.matched);
- return {body:(input.length!==body.length?'\uFEFF':'')+res.body};
+ report('OK',x,res.matched+' '+mode);
+ return response;
 }
 let output;
 try{
