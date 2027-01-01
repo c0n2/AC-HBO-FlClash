@@ -11,7 +11,7 @@ abort unless rule.fetch('type') == 'response' && rule.fetch('require-body') == t
 abort unless rule.fetch('timeout') == 15 && rule.fetch('max-size') == 1572864
 providers = config.fetch('script-providers')
 abort unless providers.keys == [rule.fetch('name')]
-provider = providers.fetch('AC-N4-Netflix-Official')
+provider = providers.fetch('AC-N4b-Netflix-Official')
 abort unless provider.keys.sort == %w[interval url] && provider.fetch('interval') == 86400
 abort unless provider.fetch('url').end_with?('AC-NF-iOS-R4.js')
 puts 'PASS Stash YAML and script binding'

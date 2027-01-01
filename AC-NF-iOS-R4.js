@@ -1,4 +1,4 @@
-// AC Netflix iOS diagnostic R4. Official bilingual pairing only.
+// AC Netflix iOS diagnostic R4b. Official bilingual pairing only.
 // Local 120 s cache for one track or up to two adjacent WebVTT windows. No remote lookups, titles or URLs.
 // Only fixed diagnostics, format, language and cue counts go to the local UI.
 (function(){
@@ -419,14 +419,42 @@ function segment(input,x,span,rows,saved,now){
  const fresh={at:now,until:now+TTL,first:tag,window:true,l:x.l,n:x.n,lo:x.lo,hi:x.hi,
               fmt:x.fmt,map:x.map,span,cues:x.cues};
  const onDisk=()=>read(slot)===saved;
+ // One local reconciliation only. Never reprocess a target or renew a
+ // deadline. A different language, file or unknown state wins untouched.
+ function reconcile(latest){
+  const at=Date.now();
+  if(at<now||at>=fresh.until)return report('RACE',x);
+  const live=loadRows(latest,at);
+  if(!live.length||encodeRows(live)!==latest)return report('RACE',x);
+  if(live.some(r=>r.first===tag))return report('SAME',x,'WINDOW');
+  if(live.length!==1||!neighbors(live[0],fresh))return report('RACE',x);
+  const raw=encodeRows([live[0],fresh]);
+  if(raw.length>LIMIT||read(slot)!==latest)return report('RACE',x);
+  try{if(put(slot,raw))return report('NEXT',x,'WINDOW')}catch(_){}
+  return report('STORE',x);
+ }
  function stage(reason,keep){
   const next=keep?[keep,fresh]:[fresh];
   let raw=encodeRows(next);
   if(raw.length>LIMIT&&keep){raw=encodeRows([fresh]);reason='WAIT'}
   if(raw.length>LIMIT)return report('BIG',x);
-  if(!onDisk())return report('RACE',x);
-  try{if(!put(slot,raw))throw Error()}catch(_){
-   try{const bad=read(slot);if(bad&&raw.startsWith(bad))put(slot,'0')}catch(_){}
+  const before=read(slot);
+  if(before!==saved)return reconcile(before);
+  let written=false;
+  try{
+   written=$persistentStore.write(raw,slot)!==false;
+   if(!written||read(slot)!==raw)throw Error();
+  }catch(_){
+   const bad=read(slot);
+   // A late expiry cleanup can land between a successful write and the
+   // verification read. Only restage this single fresh input, never a peer.
+   if(written&&bad==='0'&&!keep&&Date.now()<fresh.until&&read(slot)==='0'){
+    if(put(slot,raw))return report(reason,x,'WINDOW');
+   }
+   if(bad!==saved&&bad&&bad!=='0'&&!raw.startsWith(bad))return reconcile(bad);
+   if(bad&&bad!==saved&&bad!==raw&&raw.startsWith(bad)&&read(slot)===bad){
+    try{put(slot,'0')}catch(_){}
+   }
    return report('STORE',x);
   }
   report(reason,x,'WINDOW');
@@ -463,7 +491,8 @@ function segment(input,x,span,rows,saved,now){
   edits.push(...res.edits);seen+=selected.length;used.push(r);
  }
  if(!used.length){
-  const next=rows.some(r=>r.retry&&x.lo>=r.hi-2&&x.lo-r.hi<=90);
+  const next=rows.some(r=>r.retry&&r.map===x.map&&
+   (separate(r.retry,target)||x.lo>=r.hi-2&&x.lo-r.hi<=90));
   return stage(attempted?'ALIGN':next?'NEED':'TIME');
  }
  edits.sort((a,b)=>a[0]-b[0]);
@@ -573,8 +602,13 @@ function run(){
  const rows=loadRows(saved,now);
  const cleaned=encodeRows(rows);
  if(saved&&saved!==cleaned){
-  if(read(slot)!==saved)return candidate?report('RACE'):undefined;
-  if(!put(slot,cleaned))return candidate?report('STORE'):undefined;
+  // Two workers can observe the same expired cache. Accept only the
+  // exact same cleanup result. Never overwrite another worker's data.
+  const current=read(slot);
+  if(current!==cleaned){
+   if(current!==saved)return candidate?report('RACE'):undefined;
+   if(!put(slot,cleaned)&&read(slot)!==cleaned)return candidate?report('STORE'):undefined;
+  }
   saved=cleaned;
  }
  const prev=rows[0];

@@ -436,3 +436,63 @@ test('host storage races preserve concurrent writes and pass the unmodified targ
  let reads=0;Object.defineProperty(p.db,key,{get:()=>++reads<2?v:'CONCURRENT',set:()=>{throw Error('collision')}});
  const b=series('zh-Hant',0);assert.equal(p.run(...b),b[0]);assert.match(p.logs.at(-1),/RACE/);assert.equal(p.db[key],'CONCURRENT');
 });
+// Two independent script calls with a controlled storage interleaving.
+function interruptSlot(p,initial,{atRead,atWrite,other}){
+ let value=initial,reads=0,writes=0;
+ Object.defineProperty(p.db,key,{
+  get(){if(++reads===atRead)value=other;return value},
+  set(raw){value=++writes===atWrite?other:raw}
+ });
+ return ()=>writes;
+}
+for(const app of ['Loon','Shadowrocket','Stash']){
+ for(const when of [{atRead:2},{atWrite:1}]){
+  test(app+' neighboring first-track request between read and commit '+JSON.stringify(when),()=>{
+   const p=player(app),peer=player(app);peer.run(...series('zh-Hant',1));p.tick(15);
+   const writes=interruptSlot(p,'0',{...when,other:peer.db[key]});
+   const first=series('zh-Hant',0);assert.equal(p.run(...first),first[0]);
+   assert(writes()<=2);assert.match(p.logs.at(-1),/NEXT/);
+   assert.equal(JSON.parse(p.db[key]).pair.length,2);
+   assert.equal(JSON.parse(p.db[key]).until,620000);
+   for(const i of [1,0])assert.equal(hits(p.run(...series('en',i)),'綠船'),23);
+  });
+  test(app+' concurrent expiry removes an old slot '+JSON.stringify(when),()=>{
+   const p=player(app),peer=player(app);peer.run(...series('en',5));p.tick(125000);
+   interruptSlot(p,peer.db[key],{...when,other:'0'});
+   p.run(...series('zh-Hans',1));assert.match(p.logs.at(-1),/WAIT/);
+   assert.match(p.run(...series('en',1)),/绿船/);
+  });
+  test(app+' duplicate first track keeps peer expiry '+JSON.stringify(when),()=>{
+   const p=player(app),peer=player(app);peer.run(...series('en',0));p.tick(110000);
+   interruptSlot(p,'0',{...when,other:peer.db[key]});p.run(...series('en',0));
+   assert.equal(p.db[key],peer.db[key]);assert.match(p.logs.at(-1),/SAME/);
+   p.tick(10000);p.run('x');assert.equal(p.db[key],'0');
+  });
+ }
+ for(const incoming of [series('zh-Hans',0),series('en',6),series('en',1,{total:99999})]){
+  test(app+' concurrent unrelated write must survive '+incoming[0].slice(0,28).replace(/\s/g,' ')+' '+incoming[1].headers['Content-Range'],()=>{
+   const p=player(app),peer=player(app);peer.run(...incoming);
+   const writes=interruptSlot(p,'0',{atRead:2,other:peer.db[key]});
+   const cur=series('en',0);assert.equal(p.run(...cur),cur[0]);
+   assert.equal(writes(),0);assert.equal(p.db[key],peer.db[key]);assert.match(p.logs.at(-1),/RACE/);
+  });
+ }
+ test(app+' adjacent target pair with different source end reports need for peer',()=>{
+  const p=player(app);p.run(...series('en',0,{n:25}));p.run(...series('zh-Hans',0));
+  assert.match(p.logs.at(-1),/OK/);
+  p.run(...series('zh-Hans',1));assert.match(p.logs.at(-1),/NEED/);
+  assert.match(p.run(...series('en',1)),/绿船/);
+ });
+}
+for(const app of ['Loon','Shadowrocket','Stash']){
+ test(app+' a cleanup landing after successful staging is reconciled once',()=>{
+  const p=player(app),writes=interruptSlot(p,'0',{atWrite:1,other:'0'});
+  const a=series('en',1);assert.equal(p.run(...a),a[0]);assert.equal(writes(),2);
+  assert.match(p.logs.at(-1),/WAIT/);assert.match(p.run(...series('zh-Hant',1)),/blue boat/);
+ });
+ test(app+' no more than one second attempt for an unstable slot',()=>{
+  const p=player(app);let writes=0;Object.defineProperty(p.db,key,{get:()=>'0',set:()=>{writes++}});
+  const a=series('en',1);assert.equal(p.run(...a),a[0]);assert.equal(writes,2);
+  assert.match(p.logs.at(-1),/STORE/);
+ });
+}
