@@ -1,10 +1,10 @@
-// AC Netflix iOS diagnostic R3b. Official bilingual pairing only.
-// Local 120 s cache for one track or one validated WebVTT window. No remote lookups, titles or URLs.
+// AC Netflix iOS diagnostic R4. Official bilingual pairing only.
+// Local 120 s cache for one track or up to two adjacent WebVTT windows. No remote lookups, titles or URLs.
 // Only fixed diagnostics, format, language and cue counts go to the local UI.
 (function(){
 'use strict';
 const route=/^https?:\/\/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.oca\.nflxvideo\.net(?::(?:80|443))?\/\?o=\d+&v=\d+&e=\d+&t=[^\s#]+$/;
-const ns='AC.NFiOS.D3.',slot=ns+'track',notice=ns+'notice';
+const ns='AC.NFiOS.D4.',slot=ns+'track',notice=ns+'notice';
 const TTL=120000,RETRY=15000,MAX_MS=18000,LIMIT=160000;
 const read=k=>$persistentStore.read(k)||'';
 const put=(k,v)=>$persistentStore.write(v,k)!==false&&read(k)===v;
@@ -22,9 +22,9 @@ function permit(group){
 function record(line){
  try{
   if(!/^[A-Z0-9* ]{1,60}$/.test(line))return;
-  const rows=read('ac3').slice(-740).split('\n').filter(s=>/^\d{1,4} [A-Z0-9* ]{1,60}$/.test(s));
+  const rows=read('ac4').slice(-740).split('\n').filter(s=>/^\d{1,4} [A-Z0-9* ]{1,60}$/.test(s));
   rows.push(Math.floor(Date.now()/1000)%3600+' '+line);
-  put('ac3',rows.slice(-10).join('\n'));
+  put('ac4',rows.slice(-10).join('\n'));
  }catch(_){}
 }
 // A cheap discriminator for non-adversarial repeated subtitle payloads. This is
@@ -41,7 +41,7 @@ function signature(s,x){
 function skip(kind){
  if(permit('skip.'+kind)){
   record('SKIP '+kind);
-  try{console.log('AC-N3 SKIP '+kind)}catch(_){}
+  try{console.log('AC-N4 SKIP '+kind)}catch(_){}
  }
 }
 function report(code,x,detail){
@@ -50,10 +50,11 @@ function report(code,x,detail){
  if(x&&x.n)info.push((['UN','EN','ZT','ZS','ZH'][x.l]||'UN')+(x.guessed?'*':''),x.n);
  if(detail!==undefined)info.push(detail);
  const group=code==='WAIT'||code==='OK'?code:'issue';
- try{console.log(('AC-N3 '+code+' '+info.join(' ')).trim())}catch(_){}
+ try{console.log(('AC-N4 '+code+' '+info.join(' ')).trim())}catch(_){}
  record((code+' '+info.join(' ')).trim());
- if(code==='REPLAY'||code==='SAME'||!permit(group))return;
+ if(code==='NEXT'||code==='REPLAY'||code==='SAME'||!permit(group))return;
  const msg={
+  NEED:x&&x.l===1?'本段只有英文，请切换一次官方中文':'本段只有中文，请切换一次英语 CC',
   WAIT:x&&x.l===1?'已收到英文，两分钟内切一次中文':'已收到中文，两分钟内切一次英语或英语 CC',
   OK:'已返回英上中下双字幕，请核对画面',
   SPACE:'原分段没有足够空间，保留原字幕', EDGE:'无法确认分段边界，保留原字幕',
@@ -64,7 +65,7 @@ function report(code,x,detail){
   PARSE:'时间码或文件结构不支持', BIG:'字幕超过本地处理上限',
   RACE:'字幕请求重叠，请等首轨显示后再切换', ERROR:'未能处理，已保留原字幕'
  };
- try{$notification.post('AC-N3 '+code,info.join(' '),msg[code]||'已保留原字幕')}catch(_){}
+ try{$notification.post('AC-N4 '+code,info.join(' '),msg[code]||'已保留原字幕')}catch(_){}
 }
 function header(name){
  const hs=$response.headers||{};
@@ -362,15 +363,134 @@ function unpack(raw,now){
   if(!data||!['VTT','TT'].includes(data.fmt)||!Array.isArray(data.cues)||data.cues.length>2500)return;
   if(!Number.isSafeInteger(data.at)||now<data.at||now-data.at>=TTL)return;
   const isTag=t=>typeof t==='string'&&/^(?:VTT|TT):[1-4]:\d{1,7}:\d{1,10}:\d{1,10}$/.test(t);
+  if(typeof data.window!=='boolean'||(data.window&&(data.fmt!=='VTT'||!geometry(data.span)||
+      data.retry&&!geometry(data.retry.span))))return;
   if(!isTag(data.first)||!Number.isSafeInteger(data.until)||now>=data.until)return;
   if(data.retry!==undefined){
    const r=data.retry;
+   if(data.window){
+    const piece=v=>v&&geometry(v.span)&&isTag(v.tag)&&[1,2,3,4].includes(v.lang)&&
+       (v.lang===1)!==(data.l===1)&&Number.isInteger(v.lo)&&Number.isInteger(v.hi)&&
+       v.lo>=0&&v.hi<=14400&&v.hi-v.lo>=14;
+    if(!piece(r)||(r.second!==undefined&&(!piece(r.second)||!separate(r,r.second))))return;
+   }
    if(!r||!isTag(r.tag)||!Number.isSafeInteger(r.at)||r.at<data.at||r.at>now||
       r.until!==Math.min(r.at+RETRY,data.at+TTL)||data.until!==r.until)return;
   }else if(data.until!==data.at+TTL)return;
   data.cues=data.cues.map(c=>({a:c[0],b:c[1],t:c[2]}));
   if(allowed(data)&&data.cues.every(c=>valid(c)&&c.a>=data.lo*1000&&c.b<=data.hi*1000))return data;
  }catch(_){}
+}
+// One bounded local write for one track. Retain only two neighboring windows
+// from the same language, time-map and representation length. No URLs.
+function geometry(span){
+ return Array.isArray(span)&&span.length===3&&span.every(Number.isSafeInteger)&&
+         span[0]>=0&&span[0]<=span[1]&&span[1]<span[2]&&span[2]<=999999999999;
+}
+function separate(a,b){
+ if(a.lang!==b.lang||a.span[2]!==b.span[2])return false;
+ if(a.lo>b.lo)[a,b]=[b,a];
+ return a.span[1]<b.span[0]&&a.hi<=b.lo+1&&b.lo-a.hi<=90;
+}
+function neighbors(a,b){
+ if(!a.window||!b.window||a.l!==b.l||a.map!==b.map||a.span[2]!==b.span[2])return false;
+ if(a.lo>b.lo)[a,b]=[b,a];
+ return a.span[1]<b.span[0]&&b.lo>=a.hi-1&&b.lo-a.hi<=90&&a.cues[a.cues.length-1].b<=b.cues[0].a;
+}
+function encodeRows(rows){
+ const data=rows.map(r=>({...r,cues:r.cues.map(c=>[c.a,c.b,c.t])}));
+ if(!data.length)return '0';
+ if(data.length===1)return JSON.stringify(data[0]);
+ return JSON.stringify({at:Math.min(...data.map(r=>r.at)),until:Math.min(...data.map(r=>r.until)),pair:data});
+}
+function loadRows(raw,now){
+ if(!raw||raw==='0'||raw.length>LIMIT)return [];
+ try{
+  const data=JSON.parse(raw);
+  const items=data.pair===undefined?[data]:data.pair;
+  if(!Array.isArray(items)||items.length<1||items.length>2)return [];
+  const rows=items.map(d=>unpack(JSON.stringify(d),now)).filter(Boolean);
+  if(rows.length===2&&!neighbors(...rows))return [];
+  return rows;
+ }catch(_){return []}
+}
+function segment(input,x,span,rows,saved,now){
+ const tag=signature(input,x);
+ const fresh={at:now,until:now+TTL,first:tag,window:true,l:x.l,n:x.n,lo:x.lo,hi:x.hi,
+              fmt:x.fmt,map:x.map,span,cues:x.cues};
+ const onDisk=()=>read(slot)===saved;
+ function stage(reason,keep){
+  const next=keep?[keep,fresh]:[fresh];
+  let raw=encodeRows(next);
+  if(raw.length>LIMIT&&keep){raw=encodeRows([fresh]);reason='WAIT'}
+  if(raw.length>LIMIT)return report('BIG',x);
+  if(!onDisk())return report('RACE',x);
+  try{if(!put(slot,raw))throw Error()}catch(_){
+   try{const bad=read(slot);if(bad&&raw.startsWith(bad))put(slot,'0')}catch(_){}
+   return report('STORE',x);
+  }
+  report(reason,x,'WINDOW');
+ }
+ if(!rows.length||!rows[0].window)return stage('WAIT');
+ const sameSpan=(a,b)=>a.every((n,i)=>n===b[i]);
+ if(rows.some(r=>r.first===tag))return report('SAME',x,'WINDOW');
+ if((rows[0].l===1)===(x.l===1)){
+  const keep=rows.find(r=>neighbors(r,fresh));
+  return stage(keep?'NEXT':'WAIT',keep);
+ }
+ // A changed target at the same times is not a retry. Disjoint target
+ // ranges may, however, consume separate pending windows out of order.
+ const target={tag,span,lang:x.l,lo:x.lo,hi:x.hi};
+ const matches=v=>v&&v.tag===tag&&sameSpan(v.span,span);
+ const used=[],edits=[],split=new Set();let attempted=0,seen=0;
+ if(rows.some(r=>r.retry&&(r.retry.lang!==x.l||r.retry.span[2]!==span[2])))return stage('WAIT');
+ for(const r of rows){
+  if(r.map!==x.map)continue;
+  const start=Math.max(x.lo,r.lo),stop=Math.min(x.hi,r.hi);
+  if(stop-start<14)continue;
+  if(r.retry&&!matches(r.retry)&&!matches(r.retry.second)){
+   if(r.retry.second||!separate(r.retry,target))return stage('WAIT');
+   split.add(r);
+  }
+  const inView=c=>c.a>=start*1000&&c.b<=stop*1000;
+  const selected=x.cues.filter(inView),peer=r.cues.filter(inView);
+  if(Math.min(selected.length,peer.length)<8||
+     Math.min(selected.length,peer.length)<Math.max(selected.length,peer.length)*0.60)continue;
+  attempted++;
+  const part={...x,cues:selected,n:selected.length,lo:start,hi:stop};
+  const res=combine(input,part,peer.slice());
+  if(!res.body)continue;
+  edits.push(...res.edits);seen+=selected.length;used.push(r);
+ }
+ if(!used.length){
+  const next=rows.some(r=>r.retry&&x.lo>=r.hi-2&&x.lo-r.hi<=90);
+  return stage(attempted?'ALIGN':next?'NEED':'TIME');
+ }
+ edits.sort((a,b)=>a[0]-b[0]);
+ if(edits.some((e,i)=>i&&edits[i-1][1]>e[0]))return report('ALIGN',x);
+ const view={...x,n:seen};
+ const fit=fitWindow(input,view,{edits});
+ if(!fit)return report('SPACE',view,edits.length);
+ const response=windowResult(fit.body),end=Date.now();
+ if(!onDisk()||end<now||used.some(r=>end>=r.until))return report('RACE',x);
+ const replay=used.every(r=>r.retry&&!split.has(r));
+ if(!replay){
+  for(const r of used){
+   if(split.has(r))r.retry.second=target;
+   if(r.retry)continue;
+   r.until=Math.min(r.until,end+RETRY);r.retry={at:end,until:r.until,...target};
+  }
+  const raw=encodeRows(rows.filter(r=>r.until>end));
+  if(!onDisk())return report('RACE',x);
+  let ok=false;
+  try{ok=raw.length<=LIMIT&&put(slot,raw)}catch(_){}
+  if(!ok){
+   try{const v=read(slot);if(v===saved||(v&&raw.startsWith(v)))put(slot,'0')}catch(_){}
+   record('NOKEEP');
+  }
+ }
+ report(replay?'REPLAY':'OK',view,fit.count+' WINDOW'+(used.length===2?' CROSS':'')+(used.some(r=>split.has(r))?' SPLIT':''));
+ return response;
 }
 function byteCount(body){
  let bytes=0;
@@ -411,7 +531,7 @@ function checkRange(input,meta){
   if(!input.includes('-->'))return report('SLICE',meta,detail);
   if(enc&&enc!=='identity')return report('ENC',meta,detail);
   if(length>1500000||cl&&(!/^\d+$/.test(cl)||+cl!==length)||byteCount(input)!==length)return report('SIZE',meta,detail);
-  meta.detail=detail;
+  meta.detail=detail;meta.span=[start,end,total];
   return 'WINDOW';
  }
  if(total>6000000)return report('BIG',meta);
@@ -450,12 +570,14 @@ function run(){
  try{saved=read(slot)}catch(_){if(candidate)return report('STORE');return}
  const stamp=saved&&/^\{"at":(\d{1,16}),"until":(\d{1,16}),/.exec(saved.slice(0,64));
  if(!candidate&&(!saved||saved==='0'||(stamp&&now>=+stamp[1]&&now<+stamp[2]&&+stamp[2]<=Number(stamp[1])+TTL)))return;
- const prev=unpack(saved,now);
- if(!prev&&saved&&saved!=='0'){
+ const rows=loadRows(saved,now);
+ const cleaned=encodeRows(rows);
+ if(saved&&saved!==cleaned){
   if(read(slot)!==saved)return candidate?report('RACE'):undefined;
-  if(!put(slot,'0'))return candidate?report('STORE'):undefined;
-  saved='0';
+  if(!put(slot,cleaned))return candidate?report('STORE'):undefined;
+  saved=cleaned;
  }
+ const prev=rows[0];
  if(!candidate)return;
  if(input.length>1500000)return report('BIG',candidate);
  const ranged=code[1]==='206';
@@ -477,10 +599,9 @@ function run(){
  if(x.l<=0)return report('LANG',{fmt},x.n+' '+mode);
  if(win)record('WIN '+x.n+' '+x.lo+' '+x.hi+' '+x.units.length);
  if(!allowed(x))return report('PARSE',x);
+ if(win)return segment(input,x,candidate.span,rows,saved,now);
  const tag=signature(input,x);
- const original=x;
  function stage(reason){
-  const x=original;
   const raw=JSON.stringify({at:now,until:now+TTL,first:tag,window:win,l:x.l,n:x.n,lo:x.lo,hi:x.hi,fmt:x.fmt,map:x.map,cues:x.cues.map(c=>[c.a,c.b,c.t])});
   if(raw.length>LIMIT)return report('BIG',x);
   if(read(slot)!==saved)return report('RACE',x);
@@ -498,24 +619,11 @@ function run(){
  // A different target must start a fresh pair, even with an identical timeline.
  if(prev.retry&&prev.retry.tag!==tag)return stage('WAIT');
  if(prev.fmt!==x.fmt||prev.map!==x.map)return stage('TIME');
- if(win){
-  // Subtitle ranges may start at different points within the same episode.
-  // Only compare complete cues in the common interval, never extrapolate.
-  const start=Math.max(x.lo,prev.lo),stop=Math.min(x.hi,prev.hi);
-  const inView=c=>c.b>start*1000&&c.a<stop*1000;
-  const selected=x.cues.filter(inView),peer=prev.cues.filter(inView);
-  if(stop-start<14||Math.min(selected.length,peer.length)<8||
-     Math.min(selected.length,peer.length)<Math.max(selected.length,peer.length)*0.60)return stage('TIME');
-  x={...x,cues:selected,n:selected.length,lo:start,hi:stop};
-  prev.cues=peer;
- }else if(!compatible(x,prev))return stage('TIME');
+ if(!compatible(x,prev))return stage('TIME');
  const res=combine(body,x,prev.cues);
  if(!res.body)return stage('ALIGN');
  const merged=(input.length!==body.length?'\uFEFF':'')+res.body;
- const fitted=win?fitWindow(body,x,res):null;
- if(win&&!fitted)return report('SPACE',x,res.matched);
- if(win)res.matched=fitted.count;
- const response=win?windowResult(fitted.body):ranged?fullResult(merged):{body:merged};
+ const response=ranged?fullResult(merged):{body:merged};
  if(!response)return report('ENC',x);
  if(read(slot)!==saved)return report('RACE',x);
  const end=Date.now();

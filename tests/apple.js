@@ -1,6 +1,6 @@
 // Apple JavaScriptCore command-line replay. Purely synthetic, no networking.
 (function(){
- const code=read('AC-NF-iOS-R3.js');
+ const code=read('AC-NF-iOS-R4.js');
  function check(test,label){if(!test)throw Error(label)}
  const format=(ch,vtt,short=false)=>{
   let out=vtt?'WEBVTT\nLanguage: '+(ch?'zh':'en')+'\n\n':'<tt xml:lang="'+(ch?'zh':'en')+'"><body><div>';
@@ -34,14 +34,14 @@
   check(run(raw)===result&&logs.at(-1).includes('REPLAY'),'repeat');
   now+=14500;
   run('audio',206,{'Content-Type':'audio/mp4'});
-  check(db['AC.NFiOS.D3.track']==='0','cleanup');
+  check(db['AC.NFiOS.D4.track']==='0','cleanup');
   check(!/小船|boat|nflxvideo|TEST/.test(JSON.stringify([n,logs,db])),'privacy');
   check(n[0][0].includes('WAIT')&&n.at(-1)[0].includes('OK'),'status');
   print('PASS '+(vtt?'VTT':'TTML')+' '+(startCN?'ZH-EN':'EN-ZH')+' 800');
  }
 })();
 (function(){
- const script=Function('$request','$response','$persistentStore','console','$notification','$done',read('AC-NF-iOS-R3.js'));
+ const script=Function('$request','$response','$persistentStore','console','$notification','$done',read('AC-NF-iOS-R4.js'));
  const make=zh=>'edge\n\n'+Array.from({length:48},(_,i)=>{
   const stamp=s=>new Date(s).toISOString().slice(11,23);
   return stamp(3000*i)+' --> '+stamp(3000*i+2150)+' position:50.00%,middle align:middle size:80.00% line:84.67%\n'+
@@ -59,4 +59,33 @@
  run(make(false));const result=run(zh);
  if(!result||len(result)!==len(zh)||!result.includes('boat')||!result.includes('小船')||run(zh)!==result||!logs.at(-1).includes('REPLAY'))throw Error(logs.join(','));
  print('PASS VTT byte window and repeat');
+})();
+(function(){
+ const script=Function('Date','$request','$response','$persistentStore','console','$notification','$done',read('AC-NF-iOS-R4.js'));
+ const len=s=>encodeURIComponent(s).replace(/%[A-F0-9]{2}/g,'x').length;
+ const stamp=t=>new Date(t).toISOString().slice(11,23);
+ for(const lang of ['zh-Hans','zh-Hant']){
+  let now=400000;const db={},logs=[];
+  function run(zh,start,n){
+   const text=zh?(lang==='zh-Hans'?'这是我们的小船':'這是我們的小船'):'Here is the boat';
+   let body='WEBVTT\nLanguage: '+(zh?lang:'en')+'\n\n';
+   for(let i=start;i<start+n;i++){
+    const t=i*3000;
+    body+=stamp(t)+' --> '+stamp(t+2400)+' position:50.00%,middle align:middle size:80.00% line:84.67%\n'+text+'\n\n';
+   }
+   const o=100+start*200,range='bytes '+o+'-'+(o+len(body)-1)+'/'+(zh?800000:850000);
+   let out;
+   script({now:()=>now},{url:'https://demo.oca.nflxvideo.net/?o=1&v=2&e=3&t=TEST'},{status:206,body,headers:{'Content-Range':range}},
+    {read:k=>db[k],write:(v,k)=>(db[k]=v,true)},{log:v=>logs.push(v)},{post:()=>{}},o=>out=o);
+   if(out.body&&(len(out.body)!==len(body)||out.headers['Content-Range']!==range))throw Error('range');
+   return out.body;
+  }
+  run(true,0,180);run(true,180,180);now+=2500;
+  const both=run(false,90,180);
+  if(!both||!logs.at(-1).includes('CROSS')||(both.match(/小船/g)||[]).length!==180)throw Error('CROSS');
+  now+=14999;
+  if(run(false,90,180)!==both||!logs.at(-1).includes('REPLAY'))throw Error('REPLAY');
+  now+=1;if(run(false,90,180)||JSON.stringify(db).includes('小船'))throw Error('expiry');
+  print('PASS two source segments, crossing, replay and expiry '+lang);
+ }
 })();

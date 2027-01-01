@@ -1,9 +1,9 @@
 'use strict';
 // Synthetic data only. All possible network callbacks are traps.
 const assert=require('node:assert/strict'),test=require('node:test'),fs=require('node:fs'),vm=require('node:vm');
-const script=fs.readFileSync(__dirname+'/../AC-NF-iOS-R3.js','utf8');
+const script=fs.readFileSync(__dirname+'/../AC-NF-iOS-R4.js','utf8');
 const url='https://mock.edge.oca.nflxvideo.net/?o=1&v=2&e=3&t=PRIVATE_FIXTURE';
-const ns='AC.NFiOS.D3.',key=ns+'track';
+const ns='AC.NFiOS.D4.',key=ns+'track';
 const str=(en,i)=>en?'This is the blue boat and we can see it '+i:'这是我们的蓝色小船，在这里 '+i;
 function tt(l,n=105,step=4400){
  return '<tt xml:lang="'+l+'"><body><div>'+Array.from({length:n},(_,i)=>
@@ -20,8 +20,8 @@ function player(app='Loon',limits={}){
  const run=(body,opt={})=>{
   const outs=[];
   vm.runInNewContext(script,{
-   ...(app==='Loon'?{$loon:'test'}:{$rocket:'test'}),$request:{url:opt.url??url,headers:{Cookie:'SYNTHETIC_ONLY'}},
-   $response:{body,headers:opt.headers??{},[app==='Loon'?'status':'statusCode']:opt.status??200},
+   ...(app==='Loon'?{$loon:'test'}:app==='Stash'?{$environment:{'stash-version':'test'}}:{$rocket:'test'}),$request:{url:opt.url??url,headers:{Cookie:'SYNTHETIC_ONLY'}},
+   $response:{body,headers:opt.headers??{},[app==='Shadowrocket'?'statusCode':'status']:opt.status??200},
    Date:{now:()=>now},$persistentStore:{
     read:k=>db[k]??null,
     write:(v,k)=>{if(limits.noWrite||(limits.retryFailure&&k===key&&v.includes('"retry":')))return false;if(limits.fail&&k===key)return false;if(limits.truncate&&k===key&&v.length>4)v=v.slice(0,22);db[k]=v;return true}},
@@ -36,7 +36,7 @@ function player(app='Loon',limits={}){
  return {db,run,notices,logs,outputs,tick:ms=>now+=ms};
 }
 const e=tt('en'),z=tt('zh-Hant');
-for(const app of ['Loon','Shadowrocket']){
+for(const app of ['Loon','Shadowrocket','Stash']){
  for(const lang of ['zh-Hans','zh-Hant','zh','zh_CN','cmn-Hans']){
   test(app+' TTML both directions '+lang,()=>{
    const cn=tt(lang);
@@ -129,7 +129,7 @@ test('preserve TTML namespaces, ticks, line breaks and byte order mark',()=>{
 test('unknown format, empty content and missing track labels have distinct codes',()=>{
  const p=player();
  for(const [body,code] of [['','SKIP EMPTY'],['#EXTM3U','SKIP OTHER'],[vtt('es'),'LANG'],[tt('en',8),'SHORT'],[tt('en').replace('2100ms','bad'),'PARSE']]){
-  assert.equal(p.run(body),body);assert(p.logs.at(-1).startsWith('AC-N3 '+code));
+  assert.equal(p.run(body),body);assert(p.logs.at(-1).startsWith('AC-N4 '+code));
  }
  assert.equal(p.db[key],undefined);
 });
@@ -140,7 +140,7 @@ test('late stale track is retired even on a partial response',()=>{
 
 const span=(n,more={})=>({status:206,headers:{'cOntent-rAnge':'bytes 0-'+(n-1)+'/'+n,'content-LENGTH':String(n),...more}});
 const part=(s,more={})=>({status:206,headers:{'Content-Range':s,...more}});
-for(const app of ['Loon','Shadowrocket']){
+for(const app of ['Loon','Shadowrocket','Stash']){
  test(app+' 60 non-subtitle partials never cause a banner, rewrite or lost first track',()=>{
   const p=player(app);p.run(e);const first=p.db[key];
   const media=[['abcd','video/mp4'],['WEBVTT','audio/mp4'],['\0\0\0\x18moof','application/octet-stream'],
@@ -160,7 +160,7 @@ for(const app of ['Loon','Shadowrocket']){
   const m=Buffer.byteLength(z.slice(0,l)),end=Buffer.byteLength(z.slice(0,r));
   for(const [raw,range,pos] of [[z.slice(0,l),'0-'+(m-1),'HEAD'],[z.slice(l,r),m+'-'+(end-1),'MID'],[z.slice(l),m+'-'+(n-1),'TAIL']]){
    p.tick(13000);assert.equal(p.run(raw,part('bytes '+range+'/'+n)),raw);
-   assert.equal(p.logs.at(-1),'AC-N3 SLICE TT '+pos);
+   assert.equal(p.logs.at(-1),'AC-N4 SLICE TT '+pos);
    assert.equal(p.db[key],keep);assert.equal(Object.keys(p.outputs.at(-1)).length,0)
   }
   p.run(vtt('en'),{status:206});
@@ -194,7 +194,7 @@ test('no trust in missing, invalid or conflicting bounds, corrupted text, or uns
  [part('bytes 0-999/1000',{'content-encoding':'gzip'}),'ENC'],[span(n+3,{'content-type':'application/ttml+xml'}),'SIZE'],
  [span(n,{'content-LENGTH':'1'}),'SIZE'],[span(n,{'content-encoding':'xyz'}),'ENC'],[span(n,{'content-encoding':'br'}),'ENC',z.slice(0,-5)],
  [span(n),'ENC',z.replace('小','\uFFFD')],[{...part('bytes 1-20/30'),status:200},'NOHDR'],[span(n,{'Content-Type':'text/vtt'}),'FORMAT']]){
-  assert.equal(p.run(body,opts),body);assert.equal(p.db[key],first);assert(p.logs.at(-1).startsWith('AC-N3 '+reason+' '),p.logs.at(-1));
+  assert.equal(p.run(body,opts),body);assert.equal(p.db[key],first);assert(p.logs.at(-1).startsWith('AC-N4 '+reason+' '),p.logs.at(-1));
   assert.deepEqual(Object.keys(p.outputs.at(-1)),[]);
  }
  assert.equal(p.notices.length,2);
@@ -226,9 +226,9 @@ test('at precisely 120 seconds the first track expires, and no N1 state is consu
  const p=player();p.db['AC.NFiOS.D1.track']='OLD';p.run(e);p.tick(120000);
  assert.equal(p.run(z),z);assert.match(p.logs.at(-1),/WAIT TT ZT/);assert.equal(p.db['AC.NFiOS.D1.track'],'OLD');
 });
-// N3: a replay may carry different transfer headers, but not a different document.
+// N4: a replay may carry different transfer headers, but not a different document.
 const whole=(s,status)=>status===206?span(Buffer.byteLength(s)):{status:200};
-for(const app of ['Loon','Shadowrocket'])for(const make of [tt,vtt])for(const status of [200,206])for(const [la,lb] of [['en','zh'],['zh','en']]){
+for(const app of ['Loon','Shadowrocket','Stash'])for(const make of [tt,vtt])for(const status of [200,206])for(const [la,lb] of [['en','zh'],['zh','en']]){
  test([app,make.name,status,la,'repeated target and hard expiry'].join(' '),()=>{
   const a=make(la),b=make(lb),p=player(app,{deny:true});
   const go=s=>p.run(s,whole(s,status));
@@ -239,8 +239,8 @@ for(const app of ['Loon','Shadowrocket'])for(const make of [tt,vtt])for(const st
   p.tick(400);const again=go(b);assert.equal(again,good);assert.equal(kept,p.db[key]);
   assert.match(p.logs.at(-1),/REPLAY/);assert.equal(p.notices.length,0);
   p.tick(14000);assert.equal(p.run(b,whole(b,status===206?200:206)),good);
-  assert.equal(p.db[key],kept);assert.match(p.db.ac3,/WAIT[\s\S]*SHORT[\s\S]*OK[\s\S]*REPLAY/);
-  assert.doesNotMatch(p.db.ac3,/blue boat|小船|https?:|PRIVATE_FIXTURE|SYNTHETIC/);
+  assert.equal(p.db[key],kept);assert.match(p.db.ac4,/WAIT[\s\S]*SHORT[\s\S]*OK[\s\S]*REPLAY/);
+  assert.doesNotMatch(p.db.ac4,/blue boat|小船|https?:|PRIVATE_FIXTURE|SYNTHETIC/);
   p.tick(600);assert.equal(go(b),b);assert.match(p.logs.at(-1),/WAIT/);
  });
 }
@@ -263,7 +263,7 @@ test('late or malformed data and incomplete ranges do not consume a valid replay
 });
 test('failure to retain the first track still returns the initial merge and retires the slot',()=>{
  const p=player('Loon',{retryFailure:true});p.run(e);assert.match(p.run(z),/<br\/>/);
- assert.equal(p.db[key],'0');assert.match(p.db.ac3,/NOKEEP/);assert.equal(p.run(z),z);
+ assert.equal(p.db[key],'0');assert.match(p.db.ac4,/NOKEEP/);assert.equal(p.run(z),z);
 });
 test('invalid expiry, rollback and damaged replay state cannot authorize a replay',()=>{
  for(const damage of [v=>v.retry.until+=1,v=>v.retry.at+=20000,v=>v.retry.tag='wrong',v=>v.retry=null,v=>v.at+=999999]){
@@ -276,10 +276,10 @@ test('bounded diagnostic history, no duplicate alerts, cannot touch earlier rele
  const p=player();p.db['AC.NFiOS.D2.track']='OLD';p.run(e);const out=p.run(z);
  for(let i=0;i<25;i++){p.tick(30);assert.equal(p.run(z),out)}
  assert.equal(p.notices.length,2);assert.equal(p.db['AC.NFiOS.D2.track'],'OLD');
- assert(p.db.ac3.length<750);assert(p.db.ac3.split('\n').length<=10);assert.match(p.db.ac3,/REPLAY/);
+ assert(p.db.ac4.length<750);assert(p.db.ac4.split('\n').length<=10);assert.match(p.db.ac4,/REPLAY/);
  p.tick(16000);p.run('abc');assert.doesNotMatch(JSON.stringify(p.db),/blue boat|小船|PRIVATE_FIXTURE|SYNTHETIC/);
 });
-// N3b: synthetic 206 windows, including complete cues inside a partial file.
+// N4: synthetic 206 windows, including complete cues inside a partial file.
 function windowBody(lang,offset=0,n=23,style=true,head=false){
  const stamp=m=>new Date(m).toISOString().slice(11,23);
  const setting=style?' position:50.00%,middle align:middle size:80.00% line:84.67%':'';
@@ -290,7 +290,7 @@ function bytes(s,start=600,h={}){
  const size=Buffer.byteLength(s);
  return part('bytes '+start+'-'+(start+size-1)+'/'+(start+size+900),{'Content-Length':String(size),'Content-Type':'text/vtt',...h});
 }
-for(const app of ['Loon','Shadowrocket'])for(const headed of [true,false])for(const first of ['en','zh']){
+for(const app of ['Loon','Shadowrocket','Stash'])for(const headed of [true,false])for(const first of ['en','zh']){
  test([app,'byte-stable VTT',headed,first].join(' '),()=>{
   const p=player(app),a=windowBody(first,300000,23,true,headed),b=windowBody(first==='en'?'zh':'en',300000,23,true,headed);
   assert.equal(p.run(a,bytes(a)),a);assert.match(p.logs.at(-1),/WAIT VTT/);
@@ -332,4 +332,107 @@ test('uneven windows merge only the shared interval, preserve clocks and outer c
  assert.match(p.logs.at(-1),/OK VTT/);assert.equal((out.match(/blue boat/g)||[]).length,13);
  assert.equal((out.match(/小船/g)||[]).length,23);assert.equal(Buffer.byteLength(out),Buffer.byteLength(b));
  assert(out.startsWith(b.split('00:00:24.000')[0]));
+});
+
+// N4: two consecutive windows may arrive ahead of the parallel track.
+// Each synthetic track uses disjoint byte intervals and its own total.
+function series(lang,i=0,options={}){
+ const english=lang==='en';
+ const body=windowBody(english?'en':'zh',i*55200+(options.offset||0),options.n||23,true,true)
+   .replace('WEBVTT','WEBVTT\nLanguage: '+lang)
+   .replaceAll('小船',lang==='zh-Hant'?'綠船':'绿船');
+ const start=100+i*6000;
+ const end=start+Buffer.byteLength(body)-1;
+ const range='bytes '+start+'-'+end+'/'+(options.total||(english?70000:60000));
+ return [body,part(range,{'Content-Type':'text/vtt'})];
+}
+const hits=(s,term)=>s.split(term).length-1;
+for(const app of ['Loon','Shadowrocket','Stash']){
+ for(const zh of ['zh-Hans','zh-Hant'])for(const first of ['en',zh]){
+  const second=first==='en'?zh:'en', cn=zh==='zh-Hans'?'绿船':'綠船';
+  test([app,first,second,'prefetch in order, targets reversed, two replays'].join(' '),()=>{
+   const p=player(app);p.db['AC.NFiOS.D3.track']='BASE';p.db.ac3='OLD';
+   const get=(lang,i)=>p.run(...series(lang,i));
+   get(first,0);p.tick(1500);get(first,1);
+   for(const i of [1,0,1,0]){
+    p.tick(900);const merged=get(second,i);
+    assert.equal(hits(merged,cn),23);assert.equal(hits(merged,'blue boat'),23);
+    assert(merged.indexOf('blue boat')<merged.indexOf(cn));
+    assert.equal(Buffer.byteLength(merged),Buffer.byteLength(series(second,i)[0]));
+   }
+   assert.match(p.logs.at(-1),/REPLAY/);assert.equal(p.db.ac3,'OLD');
+   assert.equal(p.db['AC.NFiOS.D3.track'],'BASE');
+   assert(!p.db[key].includes(first==='en'?cn:'blue boat'));p.tick(15000);
+   p.run('x');assert.equal(p.db[key],'0');
+  });
+ }
+ test(app+' split windows survive distinct deadlines and a repeated first track',()=>{
+  const p=player(app);p.run(...series('en',0));p.tick(108000);
+  p.run(...series('en',1));p.tick(1000);p.run(...series('en',0));
+  assert.match(p.run(...series('zh-Hans',0)),/blue boat/);
+  p.tick(11000);p.run('x');
+  assert.equal(hits(p.db[key],'blue boat'),23);
+  assert.match(p.run(...series('zh-Hans',1)),/blue boat/);
+  p.tick(15000);p.run('x');assert.equal(p.db[key],'0');
+ });
+ test(app+' one target covering the end of one segment and start of another',()=>{
+  const p=player(app);p.run(...series('zh-Hant',0));p.run(...series('zh-Hant',1));
+  const target=series('en',0,{offset:24000,n:26});
+  const result=p.run(...target);assert.equal(hits(result,'綠船'),26);
+  assert.equal(Buffer.byteLength(result),Buffer.byteLength(target[0]));
+  assert.equal(p.run(...target),result);assert.match(p.logs.at(-1),/REPLAY/);
+ });
+ test(app+' no extrapolation when the next target arrives alone',()=>{
+  const p=player(app);p.run(...series('zh-Hans',0));p.run(...series('en',0));
+  const b=series('en',1);assert.equal(p.run(...b),b[0]);
+  assert.match(p.logs.at(-1),/NEED/);
+  assert.match(p.run(...series('zh-Hans',1)),/blue boat/);
+ });
+}
+test('different Chinese tracks cannot share windows, seek back to the start replaces tail',()=>{
+ const p=player();p.run(...series('zh-Hans',0));p.run(...series('zh-Hant',1));
+ assert.doesNotMatch(p.db[key],/绿船/);assert.match(p.db[key],/綠船/);
+ p.run(...series('zh-Hans',6));p.run(...series('zh-Hans',0));
+ assert.equal(hits(p.db[key],'绿船'),23);
+ const other=series('en',6);assert.equal(p.run(...other),other[0]);
+});
+test('a new source total or mismatched clocks break adjacency, max two consecutive windows',()=>{
+ const p=player();for(const i of [0,1,2])p.run(...series('en',i));
+ assert.equal(hits(p.db[key],'blue boat'),46);
+ p.run(...series('en',3,{total:80000}));assert.equal(hits(p.db[key],'blue boat'),23);
+ p.run(...series('en',4,{total:80000,offset:200000}));assert.equal(hits(p.db[key],'blue boat'),23);
+});
+test('same timing with different content is not a replay, other languages stay untouched',()=>{
+ const p=player();p.run(...series('en',0));p.run(...series('zh-Hans',0));
+ const b=series('zh-Hans',0);b[0]=b[0].replaceAll('绿船','紫花');
+ assert.equal(p.run(...b),b[0]);assert.doesNotMatch(p.logs.at(-1),/REPLAY/);
+});
+for(const app of ['Loon','Shadowrocket','Stash']){
+ test(app+' two target chunks in one source use the original 15s horizon',()=>{
+  const p=player(app),a=series('zh-Hans',0,{n:46}),b=series('en',0),c=series('en',1);
+  p.run(...a);const r1=p.run(...b);assert.equal(hits(r1,'绿船'),23);
+  const expiry=JSON.parse(p.db[key]).until;p.tick(12000);
+  const r2=p.run(...c);assert.equal(hits(r2,'绿船'),23);assert.match(p.logs.at(-1),/SPLIT/);
+  assert.equal(JSON.parse(p.db[key]).until,expiry);p.tick(2999);
+  assert.equal(p.run(...b),r1);assert.equal(p.run(...c),r2);
+  assert.match(p.logs.at(-1),/REPLAY/);p.tick(1);
+  assert.equal(p.run(...c),c[0]);assert.doesNotMatch(p.db[key],/绿船/);
+ });
+ test(app+' a different total or mismatched order cannot authorize a split target',()=>{
+  for(const opts of [{total:79000},{offset:-12000}]){
+   const p=player(app);p.run(...series('zh-Hans',0,{n:46}));p.run(...series('en',0));
+   const c=series('en',1,opts);assert.equal(p.run(...c),c[0]);assert.doesNotMatch(p.logs.at(-1),/SPLIT|REPLAY/);
+  }
+ });
+}
+test('a cross-window response never coalesces targets from different resources',()=>{
+ const p=player();p.run(...series('en',0));p.run(...series('en',1));
+ p.run(...series('zh-Hant',0));
+ const next=series('zh-Hant',1,{total:69000});
+ assert.equal(p.run(...next),next[0]);assert.doesNotMatch(p.logs.at(-1),/OK|REPLAY/);
+});
+test('host storage races preserve concurrent writes and pass the unmodified target',()=>{
+ const p=player();p.run(...series('en',0));const v=p.db[key];
+ let reads=0;Object.defineProperty(p.db,key,{get:()=>++reads<2?v:'CONCURRENT',set:()=>{throw Error('collision')}});
+ const b=series('zh-Hant',0);assert.equal(p.run(...b),b[0]);assert.match(p.logs.at(-1),/RACE/);assert.equal(p.db[key],'CONCURRENT');
 });
